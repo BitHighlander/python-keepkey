@@ -532,6 +532,9 @@ class TestMsgTonClearSign(common.KeepKeyTest):
         """A different valid recipient (last account byte changed, CRC
         recomputed) is refused before any screen, even with AdvancedMode on."""
         raw = bytearray(base64.urlsafe_b64decode(DEPOSIT["to_address"]))
+        # crc_hqx is TON's address CRC, so the changed address stays valid.
+        self.assertEqual(bytes(raw[34:]), struct.pack(
+            '>H', binascii.crc_hqx(bytes(raw[:34]), 0)))
         raw[33] ^= 1
         raw[34:] = struct.pack('>H', binascii.crc_hqx(bytes(raw[:34]), 0))
         other = base64.urlsafe_b64encode(bytes(raw)).decode('ascii')
