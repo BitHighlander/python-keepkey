@@ -22,6 +22,7 @@ import base64
 
 from keepkeylib import messages_pb2 as messages
 from keepkeylib import messages_ton_pb2 as ton_messages
+from keepkeylib import types_pb2 as types
 from keepkeylib.client import CallException
 from keepkeylib.tools import parse_path
 
@@ -69,9 +70,9 @@ class TestMsgTonSignTx(common.KeepKeyTest):
         hash of the unsigned body cell tree).  The firmware reconstructs the
         cell tree from the structured fields and verifies the hash matches.
 
-        Without a Python cell-hash implementation, we send a non-matching
-        32-byte raw_tx which causes the firmware to fall back to blind-sign
-        with the structured fields shown as display context.
+        This sends a 64-byte raw_tx, so it takes the blind path behind
+        AdvancedMode and the unbound fields are not shown. A 32-byte raw_tx
+        that does not match the fields is refused (TestMsgTonClearSign).
         """
         self.requires_fullFeature()
         self.setup_mnemonic_allallall()
@@ -405,6 +406,143 @@ class TestMsgTonSignTx(common.KeepKeyTest):
             resp_acct0.signature, resp_acct1.signature,
             "Different account paths must produce different signatures"
         )
+
+
+# KeepKey Desktop's own WalletV4R2 transfer (txbuilder/ton.ts, @ton/core
+# 0.63.1), also in keepkey-firmware unittests/firmware/ton_vectors.h. raw_tx
+# is the hash of the signing cell those fields build.
+DEPOSIT = dict(
+    to_address="UQBjZfSchT4QhDmHCbd8XnUmBhwbnE7GVVwBKfUmCZ352WIU",
+    amount=50000000,
+    seqno=12,
+    expire_at=1764460800,
+    bounce=True,
+    memo='deposit id 4417 "x" \\ ~',
+)
+DEPOSIT_HASH = bytes.fromhex(
+    "715257f56426f68819d059778e865d2d3a66247caf7f71bdd86040eab120b0ab")
+
+
+def ton_v4r2_raw_address(pubkey):
+    """workchain:hash of the WalletV4R2 StateInit for `pubkey`, as
+    TonGetAddress builds it."""
+    data = hashlib.sha256(b'\x00\x51' + b'\x00' * 4 +
+                          struct.pack('>I', 698983191) + pubkey +
+                          b'\x40').digest()
+    code = bytes.fromhex(
+        "feb5ff6820e2ff0d9483e7e0d62c817d846789fb4ae580c878866d959dabd5c0")
+    state = hashlib.sha256(b'\x02\x01\x34\x00\x07\x00\x00' + code +
+                           data).digest()
+    return "0:" + state.hex()
+
+
+def slip10_ed25519_pubkey(mnemonic, path):
+    """The ed25519 public key SLIP-10 derives at `path`."""
+    import hmac
+    from mnemonic import Mnemonic
+    from Crypto.Signature import eddsa
+    seed = Mnemonic.to_seed(mnemonic, passphrase='')
+    i = hmac.new(b'ed25519 seed', seed, hashlib.sha512).digest()
+    for index in path:
+        i = hmac.new(i[32:], b'\x00' + i[:32] + struct.pack('>I', index),
+                     hashlib.sha512).digest()
+    return eddsa.import_private_key(i[:32]).public_key()
+
+
+@unittest.skipUnless(_has_ton, "TON protobuf messages not available in this build")
+class TestMsgTonClearSign(common.KeepKeyTest):
+    """7.17 clear-signs a WalletV4R2 transfer: with a 32-byte raw_tx and the
+    transfer fields, the device rebuilds the signing cell from the fields and
+    refuses unless its hash is raw_tx, so what it shows is what it signs."""
+
+    def setUp(self):
+        super().setUp()
+        self.requires_firmware("7.17.0")
+        self.requires_fullFeature()
+        self.setup_mnemonic_allallall()
+
+    def _sign(self, policy, **fields):
+        """Sign with AdvancedMode set to `policy`; return (response or
+        CallException, settled screens, ButtonRequest codes)."""
+        from test_msg_display_disclosure import ScreenRecorder
+        self.client.apply_policy("AdvancedMode", policy)
+        msg = ton_messages.TonSignTx(address_n=parse_path(TON_PATH),
+                                     raw_tx=DEPOSIT_HASH, **fields)
+        codes = []
+        recorder = ScreenRecorder(self.client, answer=True)
+        with recorder:
+            answer = self.client.callback_ButtonRequest
+
+            def record_code(req):
+                codes.append(req.code)
+                return answer(req)
+            self.client.callback_ButtonRequest = record_code
+            try:
+                result = self.client.call(msg)
+            except CallException as e:
+                result = e
+        return result, recorder.screens, codes
+
+    def assertRefused(self, result, screens):
+        self.assertIsInstance(result, CallException)
+        self.assertEqual(result.args[0], types.Failure_SyntaxError)
+        self.assertEqual(result.args[1],
+                         "TON transfer fields do not match signed hash")
+        self.assertFalse(screens, "a refused transfer showed a screen")
+
+    def test_ton_clear_sign_desktop_transfer(self):
+        """Desktop's transfer signs with AdvancedMode OFF after reviewing the
+        full recipient, amount, memo, fees, seqno, expiry and bounce; the
+        signature is the device's TON key over the signing-cell hash."""
+        from oled_text import TITLE_FONT, find_line, find_text
+        resp, screens, codes = self._sign(False, **DEPOSIT)
+        self.assertNotIsInstance(resp, CallException, resp)
+
+        self.assertEqual(codes, [types.ButtonRequest_ConfirmOutput] * 3 +
+                         [types.ButtonRequest_SignTx])
+        self.assertIsNotNone(find_line(screens[0], "TON TRANSFER", TITLE_FONT))
+        self.assertEqual(find_text(screens, "Send 0.05 TON to\n%s" %
+                                   DEPOSIT["to_address"]), 0)
+        self.assertEqual(find_text(screens, DEPOSIT["memo"]), 1)
+        self.assertEqual(find_text(
+            screens,
+            "Fees are additional. Send mode 3 ignores action errors."), 2)
+        self.assertEqual(find_text(
+            screens, "Seqno: 12\nExpires: 1764460800\nBounce: yes"), 3)
+
+        # The signing key is the key of this device's TON wallet address.
+        pubkey = slip10_ed25519_pubkey(self.mnemonic_all,
+                                       parse_path(TON_PATH))
+        raw = pubkey.export_key(format='raw')
+        addr = self.client.call(ton_messages.TonGetAddress(
+            address_n=parse_path(TON_PATH), show_display=False))
+        self.assertEqual(addr.raw_address, ton_v4r2_raw_address(raw))
+        from Crypto.Signature import eddsa
+        self.assertEqual(len(resp.signature), 64)
+        eddsa.new(pubkey, 'rfc8032').verify(DEPOSIT_HASH,
+                                            bytes(resp.signature))
+
+    def test_ton_clear_sign_refuses_host_amount_lie(self):
+        """One nanoton more than the hashed amount is refused before any
+        screen, even with AdvancedMode on."""
+        lie = dict(DEPOSIT, amount=DEPOSIT["amount"] + 1)
+        self.assertRefused(*self._sign(True, **lie)[:2])
+
+    def test_ton_clear_sign_refuses_host_recipient_lie(self):
+        """A different valid recipient (last account byte changed, CRC
+        recomputed) is refused before any screen, even with AdvancedMode on."""
+        raw = bytearray(base64.urlsafe_b64decode(DEPOSIT["to_address"]))
+        raw[33] ^= 1
+        raw[34:] = struct.pack('>H', binascii.crc_hqx(bytes(raw[:34]), 0))
+        other = base64.urlsafe_b64encode(bytes(raw)).decode('ascii')
+        lie = dict(DEPOSIT, to_address=other)
+        self.assertRefused(*self._sign(True, **lie)[:2])
+
+    def test_ton_clear_sign_refuses_missing_seqno(self):
+        """Without seqno the cell cannot be rebuilt: refused, no screen."""
+        partial = dict(DEPOSIT)
+        del partial["seqno"]
+        self.assertRefused(*self._sign(True, **partial)[:2])
 
 
 if __name__ == '__main__':
