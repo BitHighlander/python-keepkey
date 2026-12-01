@@ -15,8 +15,9 @@ class TestMsgMoneroGetAddress(common.KeepKeyTest):
 
     def setUp(self):
         super(TestMsgMoneroGetAddress, self).setUp()
-        self.requires_firmware("7.17.0")
+        self.requires_firmware(common.CAPABILITIES_SINCE)
         self.requires_fullFeature()
+        self.requires_release_capability('monero-signing')
 
     def check_wallet(self, wallet):
         for account in (0, 1):

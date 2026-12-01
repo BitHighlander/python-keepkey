@@ -1079,21 +1079,23 @@ DEVICE_CAPABILITIES = {
     # signer text shown inside a value's screen, and unit decimals
     "signer_text_max": 64,
     "unit_decimals_max": 77,
-    # formatter kind -> the flags it may carry (7.17): addressName RECIPIENT,
-    # amount TX_VALUE (calldata only)
-    "formatter_flags": {10: FORMATTER_FLAG_RECIPIENT,
-                        2: FORMATTER_FLAG_TX_VALUE},
-    # 7.17: typed data may opt in to the settlement review (header flag
-    # SETTLEMENT) and mark each field's role in the order; widens
-    # formatter_flags by _settle_kinds()
-    "settlement": True,
-    # 7.17: an embedded call in an iteration may name one callee, value or
-    # authority (a scalar) for every element
-    "embedded_scalar_arguments": True,
-    # 7.17: typed data iterates one array at a time too (Seaport's offer[]
-    # and consideration[]), counted from the length the stream sends
-    "typed_iteration": True,
+    # The release verifier accepts unflagged formatters, calldata iteration
+    # and embedded calldata inside calldata definitions.
+    "formatter_flags": {},
+    "settlement": False,
+    "embedded_scalar_arguments": False,
+    "safe_typed_calls": False,
+    "typed_iteration": False,
 }
+
+# Later interpreters also review canonical SafeTx calls, typed array elements
+# and settlement roles. Select this target explicitly for those devices.
+EXTENDED_CAPABILITIES = dict(
+    DEVICE_CAPABILITIES,
+    formatter_flags={10: FORMATTER_FLAG_RECIPIENT, 2: FORMATTER_FLAG_TX_VALUE},
+    settlement=True, embedded_scalar_arguments=True, safe_typed_calls=True,
+    typed_iteration=True,
+)
 # The verifier's table limits (erc7730_catalog.c).
 TABLE_LIMITS = {1: 96, 2: 64, 3: 64, 4: 64, 5: 32, 6: 64, 7: 64, 8: 64}
 # Value classes: 1-7 are ABI leaf kinds; literals map to what they hold.
@@ -1391,6 +1393,8 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
             seen.add(role)
         if not required <= seen:
             return "formatter kind %d lacks a required argument" % kind
+        if kind == 13 and not calldata and not capabilities.get("safe_typed_calls"):
+            return "authenticated Safe typed calls are not executed"
         if kind == 13 and not calldata and program[38:70] != bytes.fromhex(
                 "bb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f941286d8"):
             return "typed embedded calldata requires canonical SafeTx"
@@ -1438,22 +1442,23 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
     return None
 
 
-def _executable(program, executable_only):
+def _executable(program, executable_only, capabilities):
     if executable_only:
-        reason = device_refusal(program)
+        reason = device_refusal(program, capabilities)
         if reason:
             raise DeviceCannotExecute("device cannot execute: " + reason)
     return program
 
 
 def compile_calldata(descriptor, signature, chain_id, address,
-                     executable_only=True, **kwargs):
+                     executable_only=True, capabilities=DEVICE_CAPABILITIES, **kwargs):
     """Compile one calldata format. By default only a program the device
     executes is returned; pass executable_only=False to obtain the program
-    anyway, for example to prove that the device refuses it."""
+    anyway, for example to prove that the device refuses it. Pass capabilities
+    to select another interpreter, such as EXTENDED_CAPABILITIES."""
     return _executable(CalldataCompiler(descriptor, signature, chain_id,
                                         address, **kwargs).compile(),
-                       executable_only)
+                       executable_only, capabilities)
 
 
 def _typed_base(type_name, types, active):
@@ -1501,8 +1506,11 @@ def eip712_encode_type(primary_type, types):
 
 
 def compile_eip712(descriptor, typed_data, chain_id=None, address=None,
-                   executable_only=True, **kwargs):
-    """Compile one EIP-712 descriptor against its exact typed-data schema."""
+                   executable_only=True, capabilities=DEVICE_CAPABILITIES, **kwargs):
+    """Compile the typed-data schema for the release interpreter by default.
+
+    Pass EXTENDED_CAPABILITIES for a target supporting its typed-data features.
+    """
     types = typed_data["types"]
     primary = typed_data["primaryType"]
     root = _typed_base(primary, types, set())
@@ -1547,4 +1555,4 @@ def compile_eip712(descriptor, typed_data, chain_id=None, address=None,
     return _executable(CalldataCompiler(
         synthetic, signature, chain_id, address, definition_kind=2,
         primary_type_hash=type_hash, domain_constraints=constraints,
-        **kwargs).compile(), executable_only)
+        **kwargs).compile(), executable_only, capabilities)

@@ -4,8 +4,8 @@ The DEVICE builds the transaction: it derives every key, proves the range
 proof and signs every input. The host supplies an unsigned transfer plan,
 stores the public pieces the device hands back (each with a device MAC),
 returns them in the order the protocol asks for, and at the end joins them
-into the transaction blob a Monero daemon accepts. Nothing secret reaches
-the host.
+into the transaction blob a Monero daemon accepts. TxFinal also returns
+the per-transaction secret keys used for payment proofs.
 
     TxInit -> TxSetInput x n -> TxInputVini x n (key images descending)
     -> TxAllInputsSet -> TxSetOutput x 2 (the second one proves; slow)
@@ -25,9 +25,9 @@ an unsigned transfer:
                   "is_subaddress", "is_integrated"}],   # change included
      "change": {"amount", "spend_public_key", "view_public_key"}}
 
-Firmware 7.17 signs exactly two outputs, one of them the change to the
-wallet's own (account, 0) address, with rings of 16. It refuses anything
-else at TxInit, before any screen.
+The signer reviews two outputs and rings of 16. With change, the device
+verifies the wallet's own (account, 0) address. A sweep declares no change
+and the device reviews both outputs, including a zero-amount dummy.
 
 A Failure from the device raises (CallException) and ends the session on
 the device; start again from sign().
@@ -88,12 +88,14 @@ def tx_data(plan, outputs):
     will have in the transaction."""
     data = proto.MoneroTxData(
         outputs=[destination(o) for o in outputs],
-        change_dts=proto.MoneroTxChange(
-            amount=plan['change']['amount'], major=plan['account'], minor=0,
-            **_keys(plan['change'])),
         num_inputs=len(plan['inputs']), ring_size=RING_SIZE, fee=plan['fee'],
         account=plan['account'], unlock_time=plan.get('unlock_time', 0),
         hard_fork=HARD_FORK, bp_version=BP_PLUS)
+    change = plan['change']
+    if change['amount']:
+        data.change_dts.CopyFrom(proto.MoneroTxChange(
+            amount=change['amount'], major=plan['account'], minor=0,
+            **_keys(change)))
     if plan.get('payment_id'):
         data.payment_id = bytes.fromhex(plan['payment_id'])
     return data
@@ -152,9 +154,14 @@ def assemble(unlock_time, vinis, outs, all_out, clsags, pseudo_outs):
 def clsag_message(prefix_hash, base, bp_plus):
     """What every CLSAG signs (Core's get_pre_mlsag_hash): the range proof
     is hashed as its keys alone, without the two length bytes."""
-    rounds = bp_plus[192]
-    left = bp_plus[193:193 + 32 * rounds]
-    right = bp_plus[194 + 32 * rounds:]
+    # This signing protocol aggregates exactly two 64-bit outputs (7 rounds).
+    rounds = 7
+    right_count = 193 + 32 * rounds
+    if (len(bp_plus) != right_count + 1 + 32 * rounds or
+            bp_plus[192] != rounds or bp_plus[right_count] != rounds):
+        raise ValueError("Malformed two-output Bulletproof+")
+    left = bp_plus[193:right_count]
+    right = bp_plus[right_count + 1:]
     return keccak256(prefix_hash + keccak256(base) +
                      keccak256(bp_plus[:192] + left + right))
 

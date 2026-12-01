@@ -233,7 +233,7 @@ class SignFlow(common.KeepKeyTest):
 
     def setUp(self):
         super(SignFlow, self).setUp()
-        self.requires_firmware("7.17.0")
+        self.requires_firmware(common.CAPABILITIES_SINCE)
         self.requires_fullFeature()
         self.requires_release_capability('monero-signing')
         self.client.load_device_by_mnemonic(
@@ -264,6 +264,10 @@ class SignFlow(common.KeepKeyTest):
         frame = b'##' + struct.pack('>HL', message_id, len(payload)) + payload
         self.client.transport._write(frame, None)
         return self.client.transport.read_blocking()
+
+    def require_udp_socket(self):
+        if not hasattr(self.client.transport, 'socket'):
+            self.skipTest("wire interruption checks require a UDP socket")
 
     def pending(self, quiet=0.1):
         """Whatever the device sends without being asked, until it has been

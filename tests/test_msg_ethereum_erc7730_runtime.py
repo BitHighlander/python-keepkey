@@ -18,6 +18,7 @@ import semver
 
 import common
 from confirmation_pages import ConfirmationPages
+from keepkeylib.erc7730_compiler import EXTENDED_CAPABILITIES
 from keepkeylib import erc7730, erc7730_compiler, eip712_stream
 from keepkeylib import messages_ethereum_pb2 as eth
 from keepkeylib import messages_pb2 as proto
@@ -2216,7 +2217,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         return erc7730_compiler.compile_calldata(
             {"display": {"formats": {signature: {
                 "intent": intent, "fields": fields}}}},
-            signature, 1, address)
+            signature, 1, address, capabilities=EXTENDED_CAPABILITIES)
 
     def _router02(self, address):
         """The multicall and its two steps, all at `address`."""
@@ -2264,6 +2265,17 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         return [s for s in self._first_pages() if s[0] in (
             "Contract action", "Inner action") or s[0].startswith(
                 ("Signer field", "Inner field"))]
+
+    def test_717_refuses_extended_multicall_definition(self):
+        # The 7.17 release verifier's refusal. Alpha 7.17 executes the
+        # extended definition (next test), so this never runs here.
+        self.requires_firmware("7.17.0")
+        self.requires_firmware_below("7.17.0")
+        outer, _ = self._router02(ADDRESS)
+        self._load_signer()
+        result = self._raw_preload(self._envelope(outer))
+        assert_failure(self, result, types.Failure_SyntaxError,
+                       "Invalid certified ERC-7730 definition")
 
     def test_717_every_multicall_step_is_clear_signed(self):
         self.requires_firmware("7.17.0")
@@ -2355,6 +2367,11 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
              "params": {"calleePath": "to"}}], self.SAFE_L2)
         result, baseline = self._signed_with(factory, [setup],
                                              self.SAFE_CREATE_ARGS)
+        if not self.firmware_at_least("7.17.0"):
+            assert_failure(self, result, types.Failure_Other,
+                           "Inner call cannot be clear-signed")
+            self.assertNotIn(types.ButtonRequest_SignTx, self.button_codes)
+            return
         self.assertEqual(result.signature_r, baseline.signature_r)
         inner = [s for s in self._shown() if s[0].startswith("Inner field")]
         self.assertEqual(inner, [

@@ -297,7 +297,7 @@ class TestMsgMoneroSignNegativePlan(neg.SignFlow):
 class TestMsgMoneroSignNegativeNoWallet(common.KeepKeyTest):
 
     def test_a_wiped_device_starts_nothing(self):
-        self.requires_firmware("7.17.0")
+        self.requires_firmware(common.CAPABILITIES_SINCE)
         self.requires_fullFeature()
         self.requires_release_capability('monero-signing')
         response = self.client.call_raw(monero_proto.MoneroTxInitRequest(

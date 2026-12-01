@@ -78,6 +78,23 @@ def _trc20_transfer_raw_data(owner, contract, to, amount, fee_limit):
             _uint(14, 1699999990000) + _uint(18, fee_limit))
 
 
+FOREIGN_OWNER = b"\x41" + b"\x11" * 20
+TRC10_URL = b"type.googleapis.com/protocol.TransferAssetContract"
+
+
+def _trc10_raw_data(owner, permission_id=None):
+    """protocol.Transaction.raw for one TransferAssetContract (TRC-10), which
+    the firmware does not parse: a blind sign. Its owner is field 2."""
+    value = (_field(1, b"1002000") + _field(2, owner) +
+             _field(3, b"\x41" + b"\x22" * 20) + _uint(4, 5))
+    contract = _uint(1, 2) + _field(2, _field(1, TRC10_URL) + _field(2, value))
+    if permission_id is not None:
+        contract += _uint(5, permission_id)
+    return (_field(1, b"\xab\xcd") + _field(4, b"\x42" * 8) +
+            _uint(8, 1700000000000) + _field(11, contract) +
+            _uint(14, 1699999990000))
+
+
 @unittest.skipUnless(_has_tron, "TRON protobuf messages not available in this build")
 class TestMsgTronSignTx(common.KeepKeyTest):
 
@@ -85,6 +102,20 @@ class TestMsgTronSignTx(common.KeepKeyTest):
         super().setUp()
         self.requires_firmware("7.14.0")
         self.requires_message("TronGetAddress")
+
+    def test_717_refuses_extended_tron_contracts_without_advanced_mode(self):
+        self.requires_fullFeature()
+        self.requires_firmware("7.17.0")
+        self.requires_firmware_below("7.17.0")
+        self.setup_mnemonic_allallall()
+        self.client.apply_policy("AdvancedMode", 0)
+        for name in REAL_TRON_TXS:
+            with self.subTest(contract=name):
+                _, request = _request_for_fixture(self.client, name)
+                response, screens = self._walk_sign(request)
+                self.assertIsInstance(response, messages.Failure)
+                self.assertEqual(response.message, "Enable AdvancedMode to blind-sign")
+                self.assertEqual(screens, [])
 
     def test_tron_get_address(self):
         """Test TRON address derivation from device."""
@@ -134,9 +165,9 @@ class TestMsgTronSignTx(common.KeepKeyTest):
     def test_tron_sign_transfer_legacy_raw_data(self):
         """Test legacy blind-sign with raw_data field.
 
-        This raw_data is a hand-rolled blob, not a real TransferContract, so
-        the raw_data clear-sign parser can't decode it — it falls to the
-        opaque blind-sign path, which requires AdvancedMode."""
+        This raw_data is a TRC-10 transfer, which the raw_data clear-sign
+        parser does not decode: it falls to the opaque blind-sign path, which
+        requires AdvancedMode."""
         self.requires_fullFeature()
         self.setup_mnemonic_allallall()
         # 7.14.2 gates TronSignTx behind AdvancedMode: this line has no raw_data
@@ -146,10 +177,8 @@ class TestMsgTronSignTx(common.KeepKeyTest):
 
         # Provide raw_data (pre-serialized transaction)
         # This is a minimal valid protobuf for a TransferContract
-        raw_data = binascii.unhexlify(
-            '0a02abcd2208424242424242424240'  # ref_block + expiration (simplified)
-            '80e8ded785315a67'                   # dummy contract data
-        )
+        # A TRC-10 transfer: well formed, but not parsed by the firmware.
+        raw_data = _trc10_raw_data(FOREIGN_OWNER)
 
         msg = tron_messages.TronSignTx(
             address_n=parse_path("m/44'/195'/0'/0/0"),
@@ -216,6 +245,67 @@ class TestMsgTronSignTx(common.KeepKeyTest):
         self.assertEqual(len(resp.signature), 65)
         self.assertGreater(len(resp.serialized_tx), 0)
 
+
+    def _blind_sign(self, raw_data):
+        self.client.apply_policy("AdvancedMode", 1)
+        try:
+            return self._walk_sign(tron_messages.TronSignTx(
+                address_n=parse_path("m/44'/195'/0'/0/0"), raw_data=raw_data))
+        finally:
+            self.client.apply_policy("AdvancedMode", 0)
+
+    def _device_owner(self):
+        return self.client.call(tron_messages.TronGetAddress(
+            address_n=parse_path("m/44'/195'/0'/0/0"),
+            show_display=False)).address
+
+    def test_tron_blind_sign_shows_account_and_expiry(self):
+        """Unparsed, the transaction still names its account (in full) and
+        its expiry from the signed bytes."""
+        self.requires_fullFeature()
+        self.requires_firmware("7.17.0")
+        self.setup_mnemonic_allallall()
+        for owner in (_tron_address(FOREIGN_OWNER), self._device_owner()):
+            with self.subTest(owner=owner):
+                raw_data = _trc10_raw_data(_tron_raw(owner))
+                response, screens = self._blind_sign(raw_data)
+                self.assertIsInstance(response, tron_messages.TronSignedTx)
+                self.assertTrue(screens)
+                for title, _ in screens:
+                    self.assertTrue(title.startswith("TRON Blind Sign"))
+                self.assertEqual(
+                    "".join(body for _, body in screens),
+                    "Sign %d-byte TRON transaction?\nFrom: %s\n"
+                    "Expires: 2023-11-14 22:13 UTC" % (len(raw_data), owner))
+
+    def test_tron_blind_permission_id_only_for_own_account(self):
+        """A Permission_id signs for whoever holds that permission: refused
+        before any screen for another account, shown for the device's own."""
+        self.requires_fullFeature()
+        self.requires_firmware("7.17.0")
+        self.setup_mnemonic_allallall()
+        response, screens = self._blind_sign(
+            _trc10_raw_data(FOREIGN_OWNER, permission_id=2))
+        self.assertIsInstance(response, messages.Failure)
+        self.assertEqual(response.message, "Permission_id for another account")
+        self.assertEqual(screens, [])
+
+        response, screens = self._blind_sign(
+            _trc10_raw_data(_tron_raw(self._device_owner()), permission_id=2))
+        self.assertIsInstance(response, tron_messages.TronSignedTx)
+        self.assertTrue(screens)
+
+    def test_tron_blind_sign_refuses_unreadable_raw_data(self):
+        """What the screen states must be what the chain reads: raw_data with
+        no readable contract (this one is truncated) is refused."""
+        self.requires_fullFeature()
+        self.requires_firmware("7.17.0")
+        self.setup_mnemonic_allallall()
+        response, screens = self._blind_sign(binascii.unhexlify(
+            '0a02abcd220842424242424242424080e8ded785315a67'))
+        self.assertIsInstance(response, messages.Failure)
+        self.assertEqual(response.message, "Malformed TRON transaction")
+        self.assertEqual(screens, [])
 
     def _walk_sign(self, msg):
         """Approve every screen, recording (title, body) as the device drew it."""
@@ -320,10 +410,8 @@ class TestMsgTronSignTx(common.KeepKeyTest):
         # discloses it as a blind signature. Opt in explicitly here.
         self.client.apply_policy("AdvancedMode", 1)
 
-        raw_data = binascii.unhexlify(
-            '0a02abcd2208424242424242424240'
-            '80e8ded785315a67'
-        )
+        # A TRC-10 transfer: well formed, but not parsed by the firmware.
+        raw_data = _trc10_raw_data(FOREIGN_OWNER)
 
         msg1 = tron_messages.TronSignTx(
             address_n=parse_path("m/44'/195'/0'/0/0"),
@@ -356,10 +444,8 @@ class TestMsgTronSignTx(common.KeepKeyTest):
         # discloses it as a blind signature. Opt in explicitly here.
         self.client.apply_policy("AdvancedMode", 1)
 
-        raw_data = binascii.unhexlify(
-            '0a02abcd2208424242424242424240'
-            '80e8ded785315a67'
-        )
+        # A TRC-10 transfer: well formed, but not parsed by the firmware.
+        raw_data = _trc10_raw_data(FOREIGN_OWNER)
 
         msg_acct0 = tron_messages.TronSignTx(
             address_n=parse_path("m/44'/195'/0'/0/0"),
@@ -428,6 +514,19 @@ REAL_TRON_TXS = {
 }
 
 
+def _request_for_fixture(client, name):
+    """The real transaction with its owner swapped for this device's
+    account (same length, so the protobuf framing is unchanged)."""
+    path = parse_path("m/44'/195'/0'/0/0")
+    owner = client.call(tron_messages.TronGetAddress(
+        address_n=path, show_display=False)).address
+    chain_owner, raw_hex = REAL_TRON_TXS[name]
+    raw = binascii.unhexlify(raw_hex)
+    assert raw.count(binascii.unhexlify(chain_owner)) == 1
+    raw = raw.replace(binascii.unhexlify(chain_owner), _tron_raw(owner))
+    return owner, tron_messages.TronSignTx(address_n=path, raw_data=raw)
+
+
 @unittest.skipUnless(_has_tron, "TRON protobuf messages not available in this build")
 class TestMsgTronClearSign717(common.KeepKeyTest):
     """7.17 decodes TRC-20 approve, Stake 2.0 and votes from raw_data."""
@@ -439,19 +538,10 @@ class TestMsgTronClearSign717(common.KeepKeyTest):
         self.requires_firmware("7.17.0")
 
     def _sign_real(self, name):
-        """The real transaction with its owner swapped for this device's
-        account (same length, so the protobuf framing is unchanged)."""
-        path = parse_path("m/44'/195'/0'/0/0")
-        owner = self.client.call(tron_messages.TronGetAddress(
-            address_n=path, show_display=False)).address
-        chain_owner, raw_hex = REAL_TRON_TXS[name]
-        raw = binascii.unhexlify(raw_hex)
-        assert raw.count(binascii.unhexlify(chain_owner)) == 1
-        raw = raw.replace(binascii.unhexlify(chain_owner), _tron_raw(owner))
-        response, screens = self._walk_sign(
-            tron_messages.TronSignTx(address_n=path, raw_data=raw))
+        owner, request = _request_for_fixture(self.client, name)
+        response, screens = self._walk_sign(request)
         self.assertIsInstance(response, tron_messages.TronSignedTx)
-        digest = hashlib.sha256(raw).digest()
+        digest = hashlib.sha256(request.raw_data).digest()
         signers = set()
         for key in VerifyingKey.from_public_key_recovery_with_digest(
                 response.signature[:64], digest, SECP256k1,

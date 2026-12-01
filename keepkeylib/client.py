@@ -51,6 +51,7 @@ from . import messages_ton_pb2 as ton_proto
 from . import messages_zcash_pb2 as zcash_proto
 from . import messages_hive_pb2 as hive_proto
 from . import messages_monero_pb2 as monero_proto
+from .transport_udp import UDPTransport
 from . import types_pb2 as types
 from . import eos
 from . import nano
@@ -2371,10 +2372,16 @@ class ProtocolMixin(object):
     # indices. network is a MoneroNetworkType value. Fields left as None are
     # not sent, so the firmware's defaults apply.
 
+    def _require_monero_signing(self):
+        if proto.Features.CAPABILITY_MONERO_SIGNING not in self.features.capabilities:
+            raise CallException(types.Failure_UnexpectedMessage,
+                                "Firmware does not advertise Monero signing")
+
     @field('address')
     @expect(monero_proto.MoneroAddress)
     def monero_get_address(self, address_n, network=None, account=None,
                            minor=None, show_display=False, payment_id=None):
+        self._require_monero_signing()
         msg = monero_proto.MoneroGetAddress(address_n=address_n,
                                             show_display=show_display)
         if network is not None:
@@ -2389,6 +2396,7 @@ class ProtocolMixin(object):
 
     @expect(monero_proto.MoneroWatchKey)
     def monero_get_watch_key(self, address_n, network=None, account=None):
+        self._require_monero_signing()
         msg = monero_proto.MoneroGetWatchKey(address_n=address_n)
         if network is not None:
             msg.network_type = network
@@ -2401,6 +2409,7 @@ class ProtocolMixin(object):
     # drives the order (and its violations) itself.
 
     def monero_key_image_export_init(self, **kwargs):
+        self._require_monero_signing()
         return self.call(monero_proto.MoneroKeyImageExportInitRequest(**kwargs))
 
     def monero_key_image_sync_step(self, tdis):
@@ -2410,6 +2419,7 @@ class ProtocolMixin(object):
         return self.call(monero_proto.MoneroKeyImageSyncFinalRequest())
 
     def monero_tx_init(self, address_n, tsx_data, network=None):
+        self._require_monero_signing()
         msg = monero_proto.MoneroTxInitRequest(address_n=address_n,
                                                tsx_data=tsx_data)
         if network is not None:
@@ -2427,8 +2437,14 @@ class ProtocolMixin(object):
         return self.call(monero_proto.MoneroTxAllInputsSetRequest())
 
     def monero_tx_set_output(self, dst, dst_hmac):
-        return self.call(monero_proto.MoneroTxSetOutputRequest(
-            dst=dst, dst_hmac=dst_hmac))
+        request = monero_proto.MoneroTxSetOutputRequest(dst=dst, dst_hmac=dst_hmac)
+        # The final output generates a Bulletproof+ on the device. The
+        # one-step API receives no output index, so allow for it on either.
+        if isinstance(self.transport, UDPTransport):
+            # Leave margin above the protocol minimum of 120 seconds.
+            with self.transport.minimum_read_timeout(180):
+                return self.call(request)
+        return self.call(request)
 
     def monero_tx_all_out_set(self):
         return self.call(monero_proto.MoneroTxAllOutSetRequest())

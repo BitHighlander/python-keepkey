@@ -126,7 +126,7 @@ class TestMsgMoneroSignTx(common.KeepKeyTest):
 
     def setUp(self):
         super(TestMsgMoneroSignTx, self).setUp()
-        self.requires_firmware("7.17.0")
+        self.requires_firmware(common.CAPABILITIES_SINCE)
         self.requires_fullFeature()
         self.requires_release_capability('monero-signing')
         self.setup_mnemonic_abandon()
