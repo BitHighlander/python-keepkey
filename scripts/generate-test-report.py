@@ -983,6 +983,18 @@ SECTIONS = [
           'After the limit is set to 0, wrong PINs only count toward the usual delay and the correct '
           'PIN still unlocks the wallet.',
           []),
+         ('C37', 'test_msg_wipecode_setup', 'test_wipe_code_needs_initialized_device',
+          'Duress PIN needs a wallet',
+          'An empty device can hold a PIN, but ChangeWipeCode on it is refused with '
+          '"Device not initialized" before any screen. A duress PIN set there would guard '
+          'nothing and could equal the PIN later chosen for the new wallet.',
+          []),
+         ('C38', 'test_msg_wipecode_setup', 'test_setup_pin_equal_to_pre_setup_wipe_code_unlocks',
+          'New wallet PIN never erases the wallet',
+          'PIN set on an empty device, a duress PIN attempted, then a new wallet created with '
+          'the attempted duress PIN as its PIN. Entering that PIN must unlock the wallet. '
+          'Setup always starts the wallet with no duress PIN; RC12 erased the wallet here.',
+          []),
      ]),
 
     ('K', 'Seed Generation Hardening (7.15.0+)', '7.15.0',
@@ -3946,6 +3958,10 @@ _TEST_MIN_VERSION = {
      'test_limit_reached_wipes_and_last_try_needs_the_button'): '7.17.0',
     ('test_msg_setpinfailurelimit', 'test_declined_change_keeps_the_policy'): '7.17.0',
     ('test_msg_setpinfailurelimit', 'test_turned_off_never_wipes'): '7.17.0',
+    ('test_msg_wipecode_setup',
+     'test_wipe_code_needs_initialized_device'): '7.17.0',
+    ('test_msg_wipecode_setup',
+     'test_setup_pin_equal_to_pre_setup_wipe_code_unlocks'): '7.17.0',
 }
 
 # Intermediate release-stack trees deliberately omit controls that land in a
