@@ -1538,6 +1538,12 @@ class ProtocolMixin(object):
         self.init_device()  # Re-read features
         return ret
 
+    @field('message')
+    @expect(proto.Success)
+    def set_pin_failure_limit(self, attempts):
+        """Erase the wallet after `attempts` consecutive wrong PINs (0 = off)."""
+        return self.call(proto.SetPinFailureLimit(attempts=attempts))
+
     @expect(proto.MessageSignature)
     def sign_message(self, coin_name, n, message, script_type=types.SPENDADDRESS):
         n = self._convert_prime(n)

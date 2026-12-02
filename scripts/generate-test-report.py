@@ -960,6 +960,29 @@ SECTIONS = [
           'Enter a non-BIP-39 word ("zz") during cipher recovery with enforce_wordlist=True. '
           'Firmware must reject immediately with Failure instead of silently accepting.',
           ['Wordlist rejection warning']),
+         ('C32', 'test_msg_setpinfailurelimit', 'test_needs_a_pin',
+          'PIN attempt limit needs a PIN',
+          'Without a PIN there is nothing to count, so the device refuses the policy.',
+          []),
+         ('C33', 'test_msg_setpinfailurelimit', 'test_rejects_limit_above_max',
+          'PIN attempt limit range',
+          'A limit above 16 is refused before any screen; 16 and 0 (off) are accepted after the '
+          'owner confirms and enters the current PIN.',
+          []),
+         ('C34', 'test_msg_setpinfailurelimit', 'test_limit_reached_wipes_and_last_try_needs_the_button',
+          'Wrong PINs up to the limit erase the wallet',
+          'With a limit of 2, one wrong PIN leaves the wallet. The try that would erase it first asks '
+          'for the button; declining takes no attempt. A second wrong PIN erases the wallet.',
+          []),
+         ('C35', 'test_msg_setpinfailurelimit', 'test_declined_change_keeps_the_policy',
+          'Declined change keeps the limit',
+          'A limit change the owner declines on the device leaves the stored limit in force.',
+          []),
+         ('C36', 'test_msg_setpinfailurelimit', 'test_turned_off_never_wipes',
+          'Limit turned off never erases',
+          'After the limit is set to 0, wrong PINs only count toward the usual delay and the correct '
+          'PIN still unlocks the wallet.',
+          []),
      ]),
 
     ('K', 'Seed Generation Hardening (7.15.0+)', '7.15.0',
@@ -3917,6 +3940,12 @@ _TEST_MIN_VERSION = {
      'test_native_placeholder_alias_reads_as_the_native_coin'): '7.17.0',
     ('test_msg_eip712_streaming',
      'test_real_safe_multisend_approve_names_weth'): '7.16.0',
+    ('test_msg_setpinfailurelimit', 'test_needs_a_pin'): '7.17.0',
+    ('test_msg_setpinfailurelimit', 'test_rejects_limit_above_max'): '7.17.0',
+    ('test_msg_setpinfailurelimit',
+     'test_limit_reached_wipes_and_last_try_needs_the_button'): '7.17.0',
+    ('test_msg_setpinfailurelimit', 'test_declined_change_keeps_the_policy'): '7.17.0',
+    ('test_msg_setpinfailurelimit', 'test_turned_off_never_wipes'): '7.17.0',
 }
 
 # Intermediate release-stack trees deliberately omit controls that land in a
