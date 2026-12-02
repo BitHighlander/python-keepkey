@@ -960,6 +960,18 @@ SECTIONS = [
           'Enter a non-BIP-39 word ("zz") during cipher recovery with enforce_wordlist=True. '
           'Firmware must reject immediately with Failure instead of silently accepting.',
           ['Wordlist rejection warning']),
+         ('C32', 'test_msg_wipecode_setup', 'test_wipe_code_needs_initialized_device',
+          'Duress PIN needs a wallet',
+          'An empty device can hold a PIN, but ChangeWipeCode on it is refused with '
+          '"Device not initialized" before any screen. A duress PIN set there would guard '
+          'nothing and could equal the PIN later chosen for the new wallet.',
+          []),
+         ('C33', 'test_msg_wipecode_setup', 'test_setup_pin_equal_to_pre_setup_wipe_code_unlocks',
+          'New wallet PIN never erases the wallet',
+          'PIN set on an empty device, a duress PIN attempted, then a new wallet created with '
+          'the attempted duress PIN as its PIN. Entering that PIN must unlock the wallet. '
+          'Setup always starts the wallet with no duress PIN; RC12 erased the wallet here.',
+          []),
      ]),
 
     ('K', 'Seed Generation Hardening (7.15.0+)', '7.15.0',
@@ -3917,6 +3929,10 @@ _TEST_MIN_VERSION = {
      'test_native_placeholder_alias_reads_as_the_native_coin'): '7.18.0',
     ('test_msg_eip712_streaming',
      'test_real_safe_multisend_approve_names_weth'): '7.16.0',
+    ('test_msg_wipecode_setup',
+     'test_wipe_code_needs_initialized_device'): '7.17.0',
+    ('test_msg_wipecode_setup',
+     'test_setup_pin_equal_to_pre_setup_wipe_code_unlocks'): '7.17.0',
 }
 
 # Intermediate release-stack trees deliberately omit controls that land in a
