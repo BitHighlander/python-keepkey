@@ -972,6 +972,17 @@ SECTIONS = [
           'the attempted duress PIN as its PIN. Entering that PIN must unlock the wallet. '
           'Setup always starts the wallet with no duress PIN; RC12 erased the wallet here.',
           []),
+         ('C34', 'test_msg_features_pin_failures', 'test_absent_without_pin',
+          'No PIN, no failure count',
+          'With no PIN set, GetFeatures and Initialize leave Features.pin_failures out.',
+          []),
+         ('C35', 'test_msg_features_pin_failures',
+          'test_counts_wrong_pins_and_resets_on_correct_pin',
+          'Failed PINs are readable before the PIN',
+          'Features.pin_failures is 0 after setup, 1 and 2 after two wrong PINs, and 0 again '
+          'after the correct PIN. Reading it never asks for the PIN, so a host can warn about '
+          'the 2^N second wait before it starts.',
+          []),
      ]),
 
     ('K', 'Seed Generation Hardening (7.15.0+)', '7.15.0',
@@ -3933,6 +3944,9 @@ _TEST_MIN_VERSION = {
      'test_wipe_code_needs_initialized_device'): '7.17.0',
     ('test_msg_wipecode_setup',
      'test_setup_pin_equal_to_pre_setup_wipe_code_unlocks'): '7.17.0',
+    ('test_msg_features_pin_failures', 'test_absent_without_pin'): '7.17.0',
+    ('test_msg_features_pin_failures',
+     'test_counts_wrong_pins_and_resets_on_correct_pin'): '7.17.0',
 }
 
 # Intermediate release-stack trees deliberately omit controls that land in a
