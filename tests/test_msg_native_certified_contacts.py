@@ -269,6 +269,12 @@ class TestNativeCertifiedContacts(common.KeepKeyTest):
                           lambda: self.client.call(solana.SolanaSignTx(address_n=path, raw_tx=raw)))
 
     def test_eos_transfer(self):
+        if "EOS" not in self.advertised_coin_names():
+            from keepkeylib import messages_eos_pb2 as eos
+            response = self.client.call_raw(eos.EosSignTx())
+            self.assertIsInstance(response, proto.Failure)
+            self.assertEqual(response.code, types.Failure_UnexpectedMessage)
+            return
         from test_msg_eos_signtx import TestMsgEosSignTx, EOS_CHAIN_ID
         case = TestMsgEosSignTx()
         self.exercise('eos:' + EOS_CHAIN_ID[:16].hex(), 'glutton', lambda: self.client.eos_sign_tx_raw(

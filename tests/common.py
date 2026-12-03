@@ -264,18 +264,26 @@ class KeepKeyTest(unittest.TestCase):
         if version < semver.VersionInfo.parse(ver_required):
             self.skipTest("Firmware version " + ver_required + " or higher is required to run this test")
 
-    def advertises_groestlcoin(self):
-        """Read both networks from the full coin table during 7.17 staging."""
+    def advertised_coin_names(self):
         table = self.client.call(messages_pb2.GetCoinTable())
         self.assertGreater(table.chunk_size, 0)
-        networks = {"Groestlcoin", "GRS Testnet"}
-        found = set()
+        names = set()
         for start in range(0, table.num_coins, table.chunk_size):
             end = min(start + table.chunk_size, table.num_coins)
             chunk = self.client.call(messages_pb2.GetCoinTable(start=start, end=end))
-            found.update(coin.coin_name for coin in chunk.table if coin.coin_name in networks)
-            if found == networks:
-                return True
+            names.update(coin.coin_name for coin in chunk.table)
+        return names
+
+    def requires_eos(self):
+        if "EOS" not in self.advertised_coin_names():
+            self.skipTest("Firmware does not advertise native EOS")
+
+    def advertises_groestlcoin(self):
+        """Read both networks from the full coin table during 7.17 staging."""
+        networks = {"Groestlcoin", "GRS Testnet"}
+        found = self.advertised_coin_names() & networks
+        if found == networks:
+            return True
         self.assertFalse(found, "Groestlcoin mainnet and testnet must retire together")
         return False
 
