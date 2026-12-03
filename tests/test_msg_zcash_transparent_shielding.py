@@ -35,6 +35,8 @@ from test_msg_zcash_sign_pczt_device import (
 
 H = 0x80000000
 ZEC_PATH = [H + 44, H + 133, H, 0, 0]
+# Firmware 7.17's limit (ZCASH_MAX_TRANSPARENT_INPUTS); 8 before that.
+MAX_TRANSPARENT_INPUTS = 16
 P2PKH_SCRIPT = b'\x76\xa9\x14' + b'\x23' * 20 + b'\x88\xac'
 EMPTY_SAPLING_DIGEST = hashlib.blake2b(
     b'', digest_size=32, person=b'ZTxIdSaplingHash').digest()
@@ -220,7 +222,7 @@ class TestZcashTransparentShielding(common.KeepKeyTest):
         # use call() so the debug client acknowledges that ButtonRequest. The
         # over-limit case fails before any prompt, so call_raw() preserves the
         # Failure message for the bounds assertion.
-        if n_inputs > 8:
+        if n_inputs > MAX_TRANSPARENT_INPUTS:
             response = self.client.call_raw(request)
         else:
             response = self.client.call(request)
@@ -360,10 +362,29 @@ class TestZcashTransparentShielding(common.KeepKeyTest):
 
     def test_rejects_too_many_transparent_inputs(self):
         self.setup_mnemonic_allallall()
-        response, _ = self._start_raw_session(100)
+        response, _ = self._start_raw_session(MAX_TRANSPARENT_INPUTS + 1)
 
         self.assertIsInstance(response, proto.Failure)
         self.assertIn("too many transparent inputs", response.message.lower())
+
+    def test_hybrid_max_input_signatures_verify(self):
+        self.requires_firmware("7.17.0")
+        self.setup_mnemonic_allallall()
+        n = MAX_TRANSPARENT_INPUTS
+        amounts = [VALUE // n] * (n - 1)
+        amounts.append(VALUE - sum(amounts))
+        inputs = [
+            self._make_transparent_input(index=i, amount=amount)
+            for i, amount in enumerate(amounts)
+        ]
+        pubkey = self._get_pubkey_for_path(ZEC_PATH)
+
+        response, signatures, kwargs = self._sign(inputs)
+
+        self.assertIsInstance(response, zcash_proto.ZcashSignedPCZT)
+        self.assertEqual(len(signatures), n)
+        for i in range(n):
+            self._assert_signature(signatures[i], pubkey, kwargs, inputs, i)
 
 
 if __name__ == '__main__':
