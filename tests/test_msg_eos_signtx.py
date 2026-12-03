@@ -32,6 +32,10 @@ from keepkeylib.eos import parse_action
 EOS_CHAIN_ID = binascii.unhexlify("aca376f206b8fc25a6ed44dbdc66547c36c6c33e3a119ffbeaef943642f0e906")
 
 class TestMsgEosSignTx(common.KeepKeyTest):
+    def setUp(self):
+        super().setUp()
+        self.requires_eos()
+
 
     def test_name_to_number(self):
         self.requires_fullFeature()
