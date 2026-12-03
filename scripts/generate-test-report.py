@@ -1637,28 +1637,12 @@ SECTIONS = [
     # Binance Chain (BNB) - REMOVED: chain deprecated, beacon chain shut down 2024.
     # Tests remain in python-keepkey but excluded from report.
 
-    ('O', 'EOS', '7.0.0',
-     'EOS chain support with action-based transaction model. Unlike UTXO or account-based chains, EOS '
-     'transactions contain a list of actions, each targeting a specific smart contract. The device '
-     'displays each action individually for user review. Covers the core eosio system actions: token '
-     'transfers, CPU/NET bandwidth delegation, block producer voting, and account authority management '
-     '(updateauth, linkauth, newaccount). EOS uses a unique account name system (12-char names) instead '
-     'of addresses.',
+    ('O', 'Native EOS retirement', '7.0.0',
+     'Firmware 7.17 retires native EOS. Historical devices advertising EOS retain their signing tests.',
+     ['Coin table omits EOS and the device refuses its public-key, signing, and continuation commands.'],
      [
-         'PUBKEY: Derive EOS public key from m/44\'/194\'/0\'/0/0 (EOS format with EOS prefix)',
-         'SIGN TX: Host sends action list -> device displays each action with contract + data -> signs',
-         'STAKING: delegatebw/undelegatebw for CPU/NET resource management',
-         'GOVERNANCE: voteproducer to select block producers',
-     ],
-     [
-         ('O1', 'test_msg_eos_getpublickey', 'test_trezor',
-          'Derive EOS public key', 'EOS public key from m/44\'/194\'/0\'/0/0.', []),
-         ('O2', 'test_msg_eos_signtx', 'test_transfer',
-          'Sign EOS transfer', 'eosio.token::transfer action.', []),
-         ('O3', 'test_msg_eos_signtx', 'test_delegatebw',
-          'Delegate bandwidth', 'CPU/NET resource staking.', []),
-         ('O4', 'test_msg_eos_signtx', 'test_voteproducer',
-          'Vote for producer', 'Block producer voting.', []),
+         ('O1', 'test_msg_eos_getpublickey', 'test_retired_eos_commands_are_refused',
+          'Retired EOS wire commands', 'Each native EOS request receives an unexpected-message failure.', []),
      ]),
 
     ('W', 'Nano', '7.0.0',
