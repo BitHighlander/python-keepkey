@@ -1600,16 +1600,18 @@ class ProtocolMixin(object):
         txes[b''] = tx
 
         force_bip143 = ['BitcoinGold', 'BitcoinCash', 'BitcoinSV']
-        if coin_name in force_bip143:
-            return txes
 
         known_hashes = []
         for inp in inputs:
             if inp.prev_hash in txes:
                 continue
 
-            if inp.script_type in (types.SPENDP2SHWITNESS,
-                                   types.SPENDWITNESS):
+            # A lone BIP143 input commits to its own amount. With two or more
+            # inputs the firmware proves every amount from its previous
+            # transaction before approving the fee.
+            bip143 = coin_name in force_bip143 or inp.script_type in (
+                types.SPENDP2SHWITNESS, types.SPENDWITNESS)
+            if bip143 and len(inputs) == 1:
                 continue
 
             if not self.tx_api:
