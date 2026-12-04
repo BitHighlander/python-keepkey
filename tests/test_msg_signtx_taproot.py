@@ -357,7 +357,7 @@ class TestMsgSigntxTaproot(KeepKeyTest):
 
         with self.assertRaisesRegex(
                 CallException,
-                "Input amount or script does not match prevout"):
+                "Input amount does not match prevout"):
             self.client.sign_tx(
                 "Bitcoin", [taproot, tampered_legacy], [recipient])
 
