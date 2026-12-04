@@ -613,7 +613,8 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
             return messages.SolanaSignTx(
                 address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=bytes(tx))
 
-        mine = oversized(self._get_from_pubkey())
+        payer = self._get_from_pubkey()
+        mine = oversized(payer)
         self.client.apply_policy('AdvancedMode', False)
         with pytest.raises(CallException) as exc:
             self.client.call(mine)
@@ -621,8 +622,25 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
 
         self.client.apply_policy('AdvancedMode', True)
         try:
-            resp = self.client.call(mine)
+            with ScreenRecorder(self.client) as recorder:
+                resp = self.client.call(mine)
             self.assertEqual(len(resp.signature), 64)
+            if self.firmware_at_least("7.17.0"):
+                payer_at = find_text(
+                    recorder.screens, "Fee payer\n" + b58encode(payer))
+                self.assertIsNotNone(payer_at)
+                fee_at = find_text(
+                    recorder.screens,
+                    "Priority fee could not be determined from this transaction.",
+                    start=payer_at + 1,
+                )
+                self.assertIsNotNone(fee_at)
+                self.assertIsNotNone(find_text(
+                    recorder.screens,
+                    "Sign unverified Solana transaction? "
+                    "The device cannot fully verify the contents.",
+                    start=fee_at + 1,
+                ))
             with pytest.raises(CallException) as exc:
                 self.client.call(oversized(b'\xCC' * 32))
             self.assertIn("Derived key is not a signer for this tx",
