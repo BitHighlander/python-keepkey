@@ -270,6 +270,18 @@
     },
     {
       "algorithm": "sha256d",
+      "canonical_hex": "02000000016bb504f52d634e67966da4c0c3f930634a3bda329881b58aa16e855941b2b5e40000000000feffffff021027000000000000160014fb7e49f4017dc951615dea221b66626189aa43b9035f0100000000001600141d03a4d2167961b853d6cadfeab08e4937c5dfe85a241700",
+      "canonical_sha256": "bf4f04f5c3fe0fea7b0de62961c899fd9e96891e8e73b20d9b69de74ccb1ebb3",
+      "network": "insight_testnet",
+      "required_by": [
+        "test_msg_signtx_segwit_amount_swap.py"
+      ],
+      "response": "insight_testnet_tx_65b768dacccfb209eebd95a1fb80a04f1dd6a3abc6d7b41d5e9d9f91605b37d9.json",
+      "response_sha256": "b13898944ff66169ccde6732fad05d9e61ebbfdc749ef605976092be909c1bd8",
+      "txid": "65b768dacccfb209eebd95a1fb80a04f1dd6a3abc6d7b41d5e9d9f91605b37d9"
+    },
+    {
+      "algorithm": "sha256d",
       "canonical_hex": "01000000018a44999c07bba32df1cacdc50987944e68e3205b4429438fdde35c76024614090000000000ffffffff02404b4c000000000017a9147a55d61848e77ca266e79a39bfc85c580a6426c987a8386f0000000000160014d16b8c0680c61fc6ed2e407455715055e41052f500000000",
       "canonical_sha256": "dd5c2e90bc48c7f589ea113e4f91e3d3c5bf25ab347366d06c8653c137cd83d7",
       "network": "insight_testnet",
@@ -279,6 +291,18 @@
       "response": "insight_testnet_tx_65b811d3eca0fe6915d9f2d77c86c5a7f19bf66b1b1253c2c51cb4ae5f0c017b.json",
       "response_sha256": "6a62a99bd2e3b6b4b199673e94dea393c5d392ca08f9de1b8696fa1d910e5111",
       "txid": "65b811d3eca0fe6915d9f2d77c86c5a7f19bf66b1b1253c2c51cb4ae5f0c017b"
+    },
+    {
+      "algorithm": "sha256d",
+      "canonical_hex": "02000000019deda2d9dfa337963bc0557e316d30009767e95045be3e3c716ecf4c1f7473790000000000fdffffff02f36c363b00000000160014a41b1c6f4b9136feece0ed94b72fe7162e8621e35fbf020000000000160014b31dc2a236505a6cb9201fa0411ca38a254a7bf1abb34600",
+      "canonical_sha256": "e88a1dc0931a7c7894208e6c0e99baf84c159fb3fcf7389fddc594c8badb6916",
+      "network": "insight_testnet",
+      "required_by": [
+        "test_msg_signtx_segwit_amount_swap.py"
+      ],
+      "response": "insight_testnet_tx_6dc105e0d5336117363d1e748b1d3b1b13c7ea695a387c1aea97efb0dc20c121.json",
+      "response_sha256": "41f008fad6e2be2ccd6cb05d544e288be04be27596dc1b50627b4330d15db1ab",
+      "txid": "6dc105e0d5336117363d1e748b1d3b1b13c7ea695a387c1aea97efb0dc20c121"
     },
     {
       "algorithm": "sha256d",
