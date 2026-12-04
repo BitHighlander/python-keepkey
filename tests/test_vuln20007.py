@@ -87,6 +87,85 @@ class TestVuln20007(KeepKeyTest):
 
     def test_vuln(self):
       self.requires_firmware("6.4.1")
+      self.requires_firmware_below("7.17.0")
+
+      PREVHASH_1 = unhexlify("b6973acd5876ba8b050ae2d4c7d8b5c710ee4879af938be3c2c61a262f1730e0")
+      PREVHASH_2 = unhexlify("3a3322e60f2f4c55394fe05dddacafd6e55ff6d40859fd98d64adefc8c169ac8")
+      PREVHASH_3 = unhexlify("d58af7adaf3f04a0d5d30c145e8cfb48e863f49c8de594a8927c19c460fee9a3")
+      PREVHASH_4 = unhexlify("3b586fcc54424f1df5669828f9d828e888298669a50a5983fd0d71e7f4d38110")
+
+      self.setup_mnemonic_vuln20007()
+
+      inp1 = proto_types.TxInputType(
+                       # amount=150.0
+                       address_n=parse_path("m/49'/1'/0'/0/0"),
+                       prev_hash=PREVHASH_1,
+                       amount=15000000000,
+                       prev_index=1,
+                       script_type=proto_types.SPENDP2SHWITNESS,
+                       )
+      inp2 = proto_types.TxInputType(
+                       # amount=50.00000001,
+                       address_n=parse_path("m/49'/1'/0'/0/1"),
+                       prev_hash=PREVHASH_2,
+                       amount=5000000001,
+                       prev_index=1,
+                       script_type=proto_types.SPENDP2SHWITNESS,
+                       )
+      inp3 = proto_types.TxInputType(
+                       # amount=0.00000001,
+                       address_n=parse_path("m/49'/1'/0'/0/2"),
+                       prev_hash=PREVHASH_3,
+                       amount=1,
+                       prev_index=1,
+                       script_type=proto_types.SPENDP2SHWITNESS,
+                       )
+      inp4 = proto_types.TxInputType(
+                       # amount=,
+                       address_n=parse_path("m/49'/1'/0'/0/3"),
+                       prev_hash=PREVHASH_4,
+                       amount=20000000000,
+                       prev_index=1,
+                       script_type=proto_types.SPENDP2SHWITNESS,
+                       )
+
+      out = proto_types.TxOutputType(address='2NA62MxEdTcBhSBN51QjD4LEam2J34ufotY',
+                        amount=2000000000,
+                        script_type=proto_types.PAYTOADDRESS,
+                        )
+
+      self.client.set_tx_api(tx_api.TxApiTestnet)
+
+      with self.client:
+        self.client.set_expected_responses([
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=1)),
+            proto.TxRequest(request_type=proto_types.TXOUTPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.ButtonRequest(code=proto_types.ButtonRequest_ConfirmOutput),
+            proto.ButtonRequest(code=proto_types.ButtonRequest_FeeOverThreshold),
+            proto.ButtonRequest(code=proto_types.ButtonRequest_SignTx),
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=1)),
+            proto.TxRequest(request_type=proto_types.TXOUTPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=1)),
+            proto.TxRequest(request_type=proto_types.TXFINISHED),
+        ])
+        (signatures, serialized_tx) = self.client.sign_tx('Testnet', [inp1, inp2], [out, ])
+
+      with self.client:
+        self.client.set_expected_responses([
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.TxRequest(request_type=proto_types.TXINPUT, details=proto_types.TxRequestDetailsType(request_index=1)),
+            proto.TxRequest(request_type=proto_types.TXOUTPUT, details=proto_types.TxRequestDetailsType(request_index=0)),
+            proto.ButtonRequest(code=proto_types.ButtonRequest_ConfirmOutput),
+            proto.ButtonRequest(code=proto_types.ButtonRequest_Other),
+            proto.Failure(code=proto_types.Failure_ActionCancelled),
+        ])
+        self.assertRaises(CallException, self.client.sign_tx, 'Testnet', [inp3, inp4], [out, ])
+
+    def test_vuln_refused_by_amount_proof(self):
+      self.requires_firmware("7.17.0")
 
       # Testnet transactions paying 10000 sat each to m/49'/1'/0'/0/0 and
       # m/49'/1'/0'/0/1 of the vuln-20007 mnemonic.

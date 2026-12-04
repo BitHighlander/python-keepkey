@@ -32,7 +32,7 @@ from keepkeylib import tx_api
 
 
 # Mainnet transactions funding bc1qkkr2uvry034tsj4p52za2pg42ug4pxg5qfxyfa,
-# m/84h/0h/0h/0/0 of the test mnemonic. With two inputs the device streams
+# m/84h/0h/0h/0/0 of the test mnemonic. With two inputs, firmware 7.17 streams
 # each one to prove its amount before approving the fee.
 TXHASH_52853e = bytes.fromhex(
     "52853ed0aa815a55f25a08b56146cfbdb8f7e9295a12fa386dff55fd0d6fa8de"
@@ -94,21 +94,21 @@ class TestMsgSigntx(common.KeepKeyTest):
       script_type=proto_types.OutputScriptType.PAYTOTAPROOT,
     )
     
+    # Older firmware takes the SegWit amounts from the host unproven.
+    proves_amounts = self.firmware_at_least("7.17.0")
+
+    def amount_proof(tx_hash, outputs):
+      if not proves_amounts:
+        return []
+      return ([request_meta(tx_hash), request_input(0, tx_hash)] +
+              [request_output(i, tx_hash) for i in range(outputs)])
+
     self.client.set_tx_api(tx_api.TxApiBitcoin)
     with self.client:
       self.client.set_expected_responses(
+        [request_input(0)] + amount_proof(TXHASH_52853e, 2) +
+        [request_input(1)] + amount_proof(TXHASH_8f5675, 3) +
         [
-          request_input(0),
-          request_meta(TXHASH_52853e),
-          request_input(0, TXHASH_52853e),
-          request_output(0, TXHASH_52853e),
-          request_output(1, TXHASH_52853e),
-          request_input(1),
-          request_meta(TXHASH_8f5675),
-          request_input(0, TXHASH_8f5675),
-          request_output(0, TXHASH_8f5675),
-          request_output(1, TXHASH_8f5675),
-          request_output(2, TXHASH_8f5675),
           request_output(0),
           proto.ButtonRequest(code=proto_types.ButtonRequest_ConfirmOutput),
           proto.ButtonRequest(code=proto_types.ButtonRequest_SignTx),
