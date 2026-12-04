@@ -258,6 +258,18 @@
     },
     {
       "algorithm": "sha256d",
+      "canonical_hex": "0200000001505d31b827cc1ca2da0bc22f2c54c29ac8ccf117c21b04bcf47ef4688f6b71ec0000000017160014cbb1f357954f73fe8f085b12282945c011769ceefeffffff02faf2fa000000000017a914a59c422f067d614e43d6050c57792335cbe1f4dc87102700000000000017a9147a311abc54d9d055d11ed27fa34f200f1490a2ea876d711900",
+      "canonical_sha256": "5a24dbd7e409676ffee6356c53e4698d8222156ef5949f9dfd306176e531ca3a",
+      "network": "insight_testnet",
+      "required_by": [
+        "test_vuln20007.py"
+      ],
+      "response": "insight_testnet_tx_3a3322e60f2f4c55394fe05dddacafd6e55ff6d40859fd98d64adefc8c169ac8.json",
+      "response_sha256": "9d13669ef894b87fc76723c64e4a69ed8cb4cbbdc9030b485df6f1a96c29841b",
+      "txid": "3a3322e60f2f4c55394fe05dddacafd6e55ff6d40859fd98d64adefc8c169ac8"
+    },
+    {
+      "algorithm": "sha256d",
       "canonical_hex": "01000000018a44999c07bba32df1cacdc50987944e68e3205b4429438fdde35c76024614090000000000ffffffff02404b4c000000000017a9147a55d61848e77ca266e79a39bfc85c580a6426c987a8386f0000000000160014d16b8c0680c61fc6ed2e407455715055e41052f500000000",
       "canonical_sha256": "dd5c2e90bc48c7f589ea113e4f91e3d3c5bf25ab347366d06c8653c137cd83d7",
       "network": "insight_testnet",
@@ -292,6 +304,18 @@
       "response": "insight_testnet_tx_b0946dc27ba308a749b11afecc2018980af18f79e89ad6b080b58220d856f739.json",
       "response_sha256": "2d73835ea84cd2b8f2a39b63f0a71edd9aa0d32db25bb8611fe5d21d9ff34129",
       "txid": "b0946dc27ba308a749b11afecc2018980af18f79e89ad6b080b58220d856f739"
+    },
+    {
+      "algorithm": "sha256d",
+      "canonical_hex": "0200000001249a3405d1b1b2034fdf0a93f9b7b72c76b7a88732bf6ff0ecf9523f142d1104010000001716001492d1e33e1824fdbf2f8887dedc3fe7e50b9686f2feffffff025cd629010000000017a9144445a48ca1f7a9c114111374b0c696c8e1416b0887102700000000000017a91430bc73f45e4583195c76627fa8f6f6c4239aa653876d711900",
+      "canonical_sha256": "fd736eebd8333de1e282945a7cf436555bee56354d6b89a757b14edefeb52be9",
+      "network": "insight_testnet",
+      "required_by": [
+        "test_vuln20007.py"
+      ],
+      "response": "insight_testnet_tx_b6973acd5876ba8b050ae2d4c7d8b5c710ee4879af938be3c2c61a262f1730e0.json",
+      "response_sha256": "6764f2ac3739415560276029623ee2995c63dd69f47d8d2632c509203ed80af6",
+      "txid": "b6973acd5876ba8b050ae2d4c7d8b5c710ee4879af938be3c2c61a262f1730e0"
     },
     {
       "algorithm": "sha256d",
