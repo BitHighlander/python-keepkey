@@ -1600,18 +1600,16 @@ class ProtocolMixin(object):
         txes[b''] = tx
 
         force_bip143 = ['BitcoinGold', 'BitcoinCash', 'BitcoinSV']
+        if coin_name in force_bip143:
+            return txes
 
         known_hashes = []
         for inp in inputs:
             if inp.prev_hash in txes:
                 continue
 
-            # A lone BIP143 input commits to its own amount. With two or more
-            # inputs the firmware proves every amount from its previous
-            # transaction before approving the fee.
-            bip143 = coin_name in force_bip143 or inp.script_type in (
-                types.SPENDP2SHWITNESS, types.SPENDWITNESS)
-            if bip143 and len(inputs) == 1:
+            if inp.script_type in (types.SPENDP2SHWITNESS,
+                                   types.SPENDWITNESS):
                 continue
 
             if not self.tx_api:
@@ -1672,7 +1670,16 @@ class ProtocolMixin(object):
             if not res.details.tx_hash:
                 current_tx = txes[None]
             else:
-                current_tx = txes[bytes(res.details.tx_hash)]
+                tx_hash = bytes(res.details.tx_hash)
+                if tx_hash not in txes:
+                    # Not prefetched: a SegWit or forced-BIP143 input. Firmware
+                    # 7.17 streams these with two or more inputs to prove each
+                    # amount; older firmware never asks.
+                    if not self.tx_api:
+                        raise Exception('TX_API not defined')
+                    txes[tx_hash] = self.tx_api.get_tx(
+                        binascii.hexlify(tx_hash).decode('utf-8'))
+                current_tx = txes[tx_hash]
 
             if res.request_type == types.TXMETA:
                 msg = types.TransactionType()
