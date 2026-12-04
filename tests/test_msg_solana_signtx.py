@@ -114,6 +114,27 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
         self.assertEqual(len(resp.signature), 64)
         self.assertFalse(all(b == 0 for b in resp.signature))
 
+    def test_solana_v1_system_transfer_signature(self):
+        from Crypto.Signature import eddsa
+        self.requires_firmware("7.17.0")
+        self.requires_fullFeature()
+        self.setup_mnemonic_allallall()
+        self.client.apply_policy('AdvancedMode', False)
+        # Mainnet block:1 5ab4dca141e9faa4. Replace only the payer.
+        raw = bytearray.fromhex(
+            "810100020c0000003e764eb4b8d8be37512f4a520a351cdfe4f0b5a5cdc38a30aa3c0712"
+            "e9f27aaa01048c39164e12c883f34799901561a7f968d78084a94c5131aad94cfc2f8759"
+            "4a9188f1ffa3a2dfe617bdc4e3573251a322e3fcae81e5a457390e64751c00a465e20000"
+            "000000000000000000000000000000000000000000000000000000000000415449500201"
+            "020001a23e7e565fc3ed0868e055c48fe36f000000000000000096000000000400000203"
+            "0c0000010302000000cbbe010000000000")
+        pubkey = self._get_from_pubkey()
+        raw[42:74] = pubkey
+        resp = self.client.call(messages.SolanaSignTx(
+            address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=bytes(raw)))
+        eddsa.new(eddsa.import_public_key(pubkey), 'rfc8032').verify(
+            bytes(raw), bytes(resp.signature))
+
     def test_solana_sign_message(self):
         """Test Solana message signing -- requires AdvancedMode (7.15+).
         Solana message signing has no domain separation (trezor #4371),
@@ -615,7 +636,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
         self.setup_mnemonic_allallall()
         path = parse_path("m/44'/501'/0'/0'")
         envelope = b'\xffsolana offchain' + b'\x00\x00\x05\x00hello'
-        later = bytes([0x81, 1, 0, 0]) + b'\x00' * 4 + b'\xBB' * 32 + b'\x00\x01'
+        later = bytes([0x82, 1, 0, 0]) + b'\x00' * 4 + b'\xBB' * 32 + b'\x00\x01'
 
         self.client.apply_policy('AdvancedMode', True)
         try:
