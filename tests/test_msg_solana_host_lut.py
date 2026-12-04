@@ -165,7 +165,7 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
         raw = self._with_payer(JUPITER, JUPITER_PAYER_OFFSET)
         base_codes, base = self._sign(raw_tx=raw)
         self.assertEqual(len(base.signature), 64)
-        self.assertEqual(len(base_codes), 2)  # blind sign, final
+        self.assertEqual(len(base_codes), 12)  # ten instruction pages, blind sign, final
 
         pages = []
         codes, resp = self._sign(pages=pages, raw_tx=raw, lut_account=JUPITER_LOADED)
@@ -173,7 +173,7 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
         # Heading, 15 instruction screens (one mint pages its mark), fee
         # payer, max fee, then the unchanged blind-sign flow.
         self.assertEqual(len(codes), 20)
-        self.assertEqual(codes[-2:], base_codes)
+        self.assertEqual(codes[-2:], base_codes[-2:])
         reviews = [text for _, text in pages]
         # A mint and its witness mark can span two physical pages.
         review_text = ''.join(''.join(body.split()) for _, body in reviews)
@@ -210,13 +210,13 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
                           e.exception.args[1])
 
     def test_pyusd_token2022_transfer_clear_signs(self):
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         self.client.apply_policy('AdvancedMode', False)
         raw = self._with_payer(PYUSD, PYUSD_PAYER_OFFSET)
         codes, resp = self._sign(raw_tx=raw)
         self.assertEqual(len(resp.signature), 64)
-        # 2 compute budget, 3 account create, 3 transfer, 2 fee, final.
-        self.assertEqual(len(codes), 11)
+        # 7.17 also pages the Token-2022 notice before the amount.
+        self.assertEqual(len(codes), 11 if self.firmware_at_least("7.18.0") else 12)
 
 
 if __name__ == '__main__':

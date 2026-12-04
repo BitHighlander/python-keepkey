@@ -163,7 +163,8 @@ class TestSolanaLutAttestation(common.KeepKeyTest):
         self.assertEqual(len(resp.signature), 64)
         # One identity screen + one per account, and the baseline flow intact.
         self.assertEqual(len(att_codes), len(base_codes) + 1 + len(accounts))
-        self.assertEqual(att_codes[-len(base_codes):], base_codes)
+        self.assertEqual(att_codes[:len(base_codes) - 2], base_codes[:-2])
+        self.assertEqual(att_codes[-2:], base_codes[-2:])
 
     def test_partial_or_padded_list_degrades_to_todays_flow(self):
         """A valid attestation is shown only when it lists every account the
