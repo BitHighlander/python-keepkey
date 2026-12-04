@@ -165,7 +165,8 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
         raw = self._with_payer(JUPITER, JUPITER_PAYER_OFFSET)
         base_codes, base = self._sign(raw_tx=raw)
         self.assertEqual(len(base.signature), 64)
-        self.assertEqual(len(base_codes), 12)  # ten instruction pages, blind sign, final
+        # Ten instruction pages, fee payer, max fee, blind sign, final.
+        self.assertEqual(len(base_codes), 14)
 
         pages = []
         codes, resp = self._sign(pages=pages, raw_tx=raw, lut_account=JUPITER_LOADED)
