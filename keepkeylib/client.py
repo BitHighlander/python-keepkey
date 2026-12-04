@@ -1907,10 +1907,11 @@ class ProtocolMixin(object):
                        token_recipient_owner=None):
         """Sign a Solana transaction with optional display metadata.
 
-        ``token_recipient_owner`` contains candidate 32-byte SPL token-account
-        owners (for example an x402 ``payTo`` address). Firmware only displays
-        a candidate after deriving its associated token account and matching
-        the destination present in the signed TransferChecked instruction.
+        ``token_recipient_owner`` contains candidate 32-byte wallet addresses
+        (for example an x402 ``payTo`` address). In a verified TransferChecked
+        review, firmware displays a wallet when its derived token account
+        matches the signed destination. The send prompt includes that
+        destination.
         """
         return self.call(solana_proto.SolanaSignTx(
             address_n=address_n,

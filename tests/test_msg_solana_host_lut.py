@@ -171,9 +171,9 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
         pages = []
         codes, resp = self._sign(pages=pages, raw_tx=raw, lut_account=JUPITER_LOADED)
         self.assertEqual(len(resp.signature), 64)
-        # Heading, 15 instruction screens (one mint pages its mark), fee
-        # payer, max fee, then the unchanged blind-sign flow.
-        self.assertEqual(len(codes), 20)
+        # Heading, 17 instruction screens (two rent funders and a two-page
+        # mint), fee payer, max fee, blind sign, final.
+        self.assertEqual(len(codes), 22)
         self.assertEqual(codes[-2:], base_codes[-2:])
         reviews = [text for _, text in pages]
         # A mint and its witness mark can span two physical pages.
@@ -217,7 +217,7 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
         codes, resp = self._sign(raw_tx=raw)
         self.assertEqual(len(resp.signature), 64)
         # 7.17 also pages the Token-2022 notice before the amount.
-        self.assertEqual(len(codes), 11 if self.firmware_at_least("7.18.0") else 12)
+        self.assertEqual(len(codes), 12 if self.firmware_at_least("7.18.0") else 13)
 
 
 if __name__ == '__main__':

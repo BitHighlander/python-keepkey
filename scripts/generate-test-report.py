@@ -2250,12 +2250,12 @@ SECTIONS = [
           'test_solana_sign_x402_zero_lut_usdc_payment',
           'x402 zero-LUT v0 USDC payment is hardware verified',
           'The sponsor pays fees while the KeepKey key authorizes TransferChecked. The device '
-          'renders 0.002 USDC from firmware-owned mint metadata, derives ATA(payTo, mint) '
-          'offline, and displays the merchant owner only after it matches the signed '
-          'destination token account. The required x402 uniqueness memo is also displayed; '
+          'renders 0.002 USDC from firmware-owned mint metadata and shows the wallet '
+          'when its derived token account matches the signed destination. The send prompt '
+          'includes the full destination token account. The required x402 uniqueness memo is displayed; '
           'AdvancedMode stays OFF.',
-          ['Compute budget', 'Known USDC mint', 'Verified recipient owner',
-           '0.002 USDC', 'x402 memo']),
+          ['Compute budget', 'Known USDC mint', 'Token account derived for wallet',
+           'Send 0.002 USDC to the destination token account', 'x402 memo']),
          # KKSOLSW1 -- the answer to S24. A v0 tx whose accounts live in a
          # lookup table cannot be resolved on-device, so today the device signs
          # accounts it never showed. These four are the additive invariant

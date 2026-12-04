@@ -15,7 +15,9 @@ import struct
 from keepkeylib import messages_solana_pb2 as messages
 from keepkeylib import types_pb2 as types
 from keepkeylib.client import CallException
-from keepkeylib.tools import parse_path
+from keepkeylib.tools import b58encode, parse_path
+from oled_text import find_text
+from test_msg_display_disclosure import ScreenRecorder
 
 
 def build_system_transfer_tx(from_pubkey, to_pubkey, lamports, blockhash=None):
@@ -1166,8 +1168,8 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
         """Official x402 SVM shape clear-signs without blind signing.
 
         The sponsor is fee payer, the KeepKey key is the token authority, the
-        payment is TransferChecked, and payTo is supplied separately so the
-        device must derive and verify its associated token account itself.
+        payment is TransferChecked, and payTo is supplied separately. The
+        device matches the derived address and displays the signed destination.
         """
         self.requires_firmware("7.15.0")
         self.requires_fullFeature()
@@ -1226,11 +1228,18 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
         token_info = messages.SolanaTokenInfo(
             mint=usdc_mint, symbol="USDC", decimals=6)
         self.client.apply_policy('AdvancedMode', False)
-        response = self.client.solana_sign_tx(
-            parse_path("m/44'/501'/0'/0'"), bytes(raw_tx),
-            token_info=[token_info], token_recipient_owner=[pay_to])
+        with ScreenRecorder(self.client) as recorder:
+            response = self.client.solana_sign_tx(
+                parse_path("m/44'/501'/0'/0'"), bytes(raw_tx),
+                token_info=[token_info], token_recipient_owner=[pay_to])
         self.assertEqual(len(response.signature), 64)
         self.assertFalse(all(b == 0 for b in response.signature))
+        wallet_at = find_text(recorder.screens,
+                              "Token account derived for wallet\n" + b58encode(pay_to))
+        self.assertIsNotNone(wallet_at)
+        self.assertIsNotNone(find_text(
+            recorder.screens, "Send 0.002 USDC to " + b58encode(destination_ata) + "?",
+            start=wallet_at + 1))
 
     def test_solana_sign_versioned_v0_opaque(self):
         """Versioned v0 transaction whose instruction reaches into an address
