@@ -569,7 +569,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
                  u32(5) + bytes([5]))),
         ])
 
-        # Associated token account: resulting account, owner, and mint.
+        # Vary the resulting account, owner, and mint with a fixed funder.
         def ata(ata_account, owner, mint):
             accounts = [signer, ata_account, owner, mint,
                         SYSTEM_PROGRAM, TOKEN_PROGRAM]
@@ -600,8 +600,8 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
 
     def test_token_2022_associated_account_is_reviewed(self):
         """7.17: wallets create a PYUSD recipient's account under Token-2022
-        before the transfer; it is reviewed like SPL Token's (account, owner,
-        mint), so a different mint must change the screens."""
+        before the transfer. Like SPL Token, the review shows the account,
+        owner, rent funder, and mint. A different mint must change the screens."""
         self.requires_firmware("7.17.0")
         raws = []
         for mint in (b"\x43" * 32, b"\x44" * 32):
