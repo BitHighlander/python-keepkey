@@ -394,9 +394,13 @@ class TestClearSignAdditiveInvariant(common.KeepKeyTest):
         observed, sig = self._record_supply()
         self._assert_recovers(sig)
         title = oled_text.TITLE_FONT
-        self.assertIsNotNone(oled_text.find_line(observed.frames[0][1],
-                                                 'UNVERIFIED', title))
-        self.assertIsNotNone(oled_text.find_line(observed.frames[1][1],
+        # 7.17 states the onBehalfOf address whole, so the heading's sentence
+        # takes a second screen; 7.16 shortened it to fit one.
+        limits = 2 if self.firmware_at_least("7.17.0") else 1
+        for i in range(limits):
+            self.assertIsNotNone(oled_text.find_line(observed.frames[i][1],
+                                                     'UNVERIFIED', title))
+        self.assertIsNotNone(oled_text.find_line(observed.frames[limits][1],
                                                  'LIMITS', title))
         self._assert_baseline_survives(baseline, observed)
 

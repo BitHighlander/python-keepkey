@@ -508,6 +508,10 @@ def _registry_target():
         return DEVICE_CAPABILITIES, 1297
     if profile == "embedded-scalar":
         return EXTENDED_CAPABILITIES, 1305
+    if profile == "7.17":
+        # 7.17's interpreter: typed iteration, settlement roles and embedded
+        # scalar arguments, without authenticated Safe typed calls.
+        return dict(EXTENDED_CAPABILITIES, safe_typed_calls=False), 1305
     raise ValueError("unknown ERC-7730 registry target: " + profile)
 
 
