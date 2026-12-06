@@ -73,7 +73,7 @@ class TestEthereumApproveNames(common.KeepKeyTest):
         super(TestEthereumApproveNames, self).setUp()
         self.requires_firmware("7.17.0")
         self.requires_message("EthereumTxMetadata")
-        self.supports_display_names = self.firmware_at_least("7.18.0")
+        self.supports_display_names = self.firmware_at_least("7.17.0")
         alpha = (self.client.features.firmware_variant.startswith("Emulator") and
                  os.environ.get("KK_CLEARSIGN_TEST_ROOT") == ALPHA_ROOT)
         self.name_record = ALPHA_UR_NAME if alpha else PRODUCTION_UR_NAME
@@ -148,14 +148,14 @@ class TestEthereumApproveNames(common.KeepKeyTest):
         self.assertEqual(screens, other_plain)
 
     def test_name_for_another_spender_is_ignored(self):
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         plain_sig, plain = self._approve(COW_APPROVE)
         sig, screens = self._approve(COW_APPROVE, self.name_record)
         self.assertEqual(sig, plain_sig)
         self.assertEqual(screens, plain)
 
     def test_name_for_another_chain_is_ignored(self):
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         # The Ethereum record, on a BNB Chain send to the same address.
         plain_sig, plain = self._send(UR, chain_id=56)
         sig, screens = self._send(UR, self.name_record, chain_id=56)
@@ -166,7 +166,7 @@ class TestEthereumApproveNames(common.KeepKeyTest):
         self.assertEqual(len(self._titled(named, "KEEPKEY CLEARSIGN")), 1)
 
     def test_malformed_name_record_refuses_the_approve(self):
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         bad = bytearray(self.name_record)
         bad[-10] ^= 1  # inside the delegate's signature
         resp = self.client.ethereum_send_tx_metadata(

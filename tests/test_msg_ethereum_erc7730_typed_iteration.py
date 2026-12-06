@@ -204,7 +204,7 @@ class TestMsgEthereumErc7730TypedIteration(Erc7730Harness,
     def setUp(self):
         super().setUp()
         self.requires_fullFeature()
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         self.requires_release_capability("erc7730-runtime-review")
         # Alpha builds of 7.18 before typed iteration report the same version
         # and runtime capability; only this one tells them apart.

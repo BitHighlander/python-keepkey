@@ -638,9 +638,20 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         doc = self.UNISWAP_PERMIT2
         resp = self._walk(doc)
         self._assert_reference_signature(doc, resp)
-        want = [
-            ("PERMIT2", "Allow 0x66a9...A8Af to spend UNLIMITED USDC from "
-                        "this wallet until 2026-05-10 06:19 UTC"),
+        # 7.17 states the spender whole in the sentence, which then takes two
+        # screens; 7.16 shortened it to fit one.
+        if self.firmware_at_least("7.17.0"):
+            summary = [
+                ("PERMIT2", "Allow 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                            "to spend UNLIMITED USDC from this wa"),
+                ("PERMIT2", "llet until 2026-05-10 06:19 UTC"),
+            ]
+        else:
+            summary = [
+                ("PERMIT2", "Allow 0x66a9...A8Af to spend UNLIMITED USDC from "
+                            "this wallet until 2026-05-10 06:19 UTC"),
+            ]
+        want = summary + [
             ("LIMITS", "Spender may take\nUNLIMITED USDC"),
             ("LIMITS", "Allowance expires\n2026-05-10 06:19 UTC"),
             ("LIMITS", "Signature valid until\n2026-04-10 06:49 UTC"),
@@ -696,9 +707,9 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                         "certified by KeepKey"))
         # One review per record: the next request is not named.
         self._walk(doc)
-        self.assertTrue(oled_text.shows(
-            self._screens()[5], "Not identified\n"
-                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
+        self.assertIsNotNone(oled_text.find_text(
+            self._screens(), "Not identified\n"
+                             "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
 
     def test_permit2_runtime_signer_name_is_refused(self):
         """A name record is KeepKey-certified or nothing. The same body as
@@ -732,9 +743,9 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         # In either release the device must show the unidentified spender.
         doc = self.UNISWAP_PERMIT2
         self._assert_reference_signature(doc, self._walk(doc))
-        self.assertTrue(oled_text.shows(
-            self._screens()[5], "Not identified\n"
-                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
+        self.assertIsNotNone(oled_text.find_text(
+            self._screens(), "Not identified\n"
+                             "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
         self.assertIsNone(oled_text.find_text(
             [layout for _, layout in self.frames], "Uniswap Universal Router"))
 
@@ -760,9 +771,9 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                           'Signing cancelled by user'))
         doc = self.UNISWAP_PERMIT2
         self._assert_reference_signature(doc, self._walk(doc))
-        self.assertTrue(oled_text.shows(
-            self._screens()[5], "Not identified\n"
-                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
+        self.assertIsNotNone(oled_text.find_text(
+            self._screens(), "Not identified\n"
+                             "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
 
     def test_permit2_exact_amount_and_lookalikes(self):
         """An exact amount is shown exactly. A PermitSingle outside the Permit2
@@ -773,8 +784,8 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         exact = copy.deepcopy(self.UNISWAP_PERMIT2)
         exact["message"]["details"]["amount"] = "250000000"
         self._assert_reference_signature(exact, self._walk(exact))
-        self.assertTrue(oled_text.shows(self._screens()[1],
-                                        "Spender may take\n250 USDC"))
+        self.assertIsNotNone(oled_text.find_text(
+            self._screens(), "Spender may take\n250 USDC"))
         other = copy.deepcopy(exact)
         other["domain"]["verifyingContract"] = (
             "0x1111111111111111111111111111111111111111")

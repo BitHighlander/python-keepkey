@@ -642,7 +642,7 @@ def test_718_typed_data_iterates_one_array_like_calldata():
     # Seaport's OrderComponents: each offer item is shown once per element,
     # its amount with that element's token. The calldata iteration rules hold:
     # a field reading another array (or a scalar) inside it is refused.
-    _requires_firmware("7.18.0")
+    _requires_firmware("7.17.0")
     # Alpha 7.18 builds before typed iteration report the same version.
     capabilities, _ = _registry_target()
     typed = {
@@ -754,7 +754,7 @@ def test_718_settlement_roles_are_a_typed_data_opt_in():
     # amount, to; an item without "to" is given); any role sets header flag
     # SETTLEMENT, which only typed data may carry, and the device then shows
     # what the signer receives, net of what it gives.
-    _requires_firmware("7.18.0")
+    _requires_firmware("7.17.0")
     capabilities, _ = _registry_target()
     typed = {
         "types": {
@@ -980,7 +980,7 @@ def test_718_constraint_flags_are_formatter_byte_1():
     # "recipient" (addressName) and "equalsTxValue" (amount, calldata only)
     # set formatter flags RECIPIENT (1) and TX_VALUE (2); the device refuses
     # any other flag on any other formatter, as the mirror does.
-    _requires_firmware("7.18.0")
+    _requires_firmware("7.17.0")
     signature = "order(address receiver,uint256 sell)"
     address = "0x" + "11" * 20
     descriptor = {"display": {"formats": {signature: {

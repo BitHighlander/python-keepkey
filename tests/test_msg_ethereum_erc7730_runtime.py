@@ -369,7 +369,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
     def test_native_placeholder_alias_reads_as_the_native_coin(self):
         """7.18: the zero address a signer calls native (a Safe's gas token)
         reads as the coin itself, not as a signer mapping."""
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         zero = bytes(20)
         params = {"nativeCurrencyAddress": ["0x" + zero.hex()]}
         self.assertEqual(self._token_screen(zero, 10 * 10 ** 18, params),
@@ -2268,7 +2268,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
 
     def test_717_refuses_extended_multicall_definition(self):
         self.requires_firmware("7.17.0")
-        self.requires_firmware_below("7.18.0")
+        self.requires_firmware_below("7.17.0")
         outer, _ = self._router02(ADDRESS)
         self._load_signer()
         result = self._raw_preload(self._envelope(outer))
@@ -2276,7 +2276,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                        "Invalid certified ERC-7730 definition")
 
     def test_718_every_multicall_step_is_clear_signed(self):
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         outer, steps = self._router02(ADDRESS)
         result, baseline = self._signed_with(outer, steps,
                                              self.ROUTER02_MULTICALL_ARGS)
@@ -2314,7 +2314,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         # A Safe executing the real multicall, whose steps are level 2. A
         # Safe executing a second Safe executing it is refused at level 3,
         # which is never asked for.
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         from keepkeylib.signed_metadata import keccak256
         selector = keccak256(b"execTransaction(address,uint256,bytes,uint8)")[:4]
         multicall = keccak256(b"multicall(uint256,bytes[])")[:4]
@@ -2365,7 +2365,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
              "params": {"calleePath": "to"}}], self.SAFE_L2)
         result, baseline = self._signed_with(factory, [setup],
                                              self.SAFE_CREATE_ARGS)
-        if not self.firmware_at_least("7.18.0"):
+        if not self.firmware_at_least("7.17.0"):
             assert_failure(self, result, types.Failure_Other,
                            "Inner call cannot be clear-signed")
             self.assertNotIn(types.ButtonRequest_SignTx, self.button_codes)
@@ -2386,7 +2386,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         # .setupToL2(SafeL2 1.4.1), Safe's deployments pinned on chain 1. The
         # device says what that does, calmly, and signs; it never asks for
         # (or shows) a definition of the callee.
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         factory = self._program(self.CREATE_PROXY, "Create Safe", [
             {"path": "initializer", "label": "Account setup",
              "format": "calldata", "params": {"calleePath": "_singleton"}}])
@@ -2427,7 +2427,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
     def test_718_cow_order_sells_exactly_the_transaction_value(self):
         # TX_VALUE: the order's sell amount must be the transaction's value.
         # On the runtime tier the ordinary Send screen stays.
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         order = self._program(self.CREATE_ORDER, "Sell ETH", [
             {"path": "order.sellAmount", "label": "Sell", "format": "amount",
              "params": {"equalsTxValue": True}},

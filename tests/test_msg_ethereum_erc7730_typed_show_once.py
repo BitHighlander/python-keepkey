@@ -174,7 +174,7 @@ class TestMsgEthereumErc7730TypedShowOnce(Erc7730Harness, common.KeepKeyTest):
     def setUp(self):
         super().setUp()
         self.requires_fullFeature()
-        self.requires_firmware("7.18.0")
+        self.requires_firmware("7.17.0")
         self.requires_release_capability("erc7730-runtime-review")
         self.requires_structured_eip712()
         self.setup_mnemonic_abandon()

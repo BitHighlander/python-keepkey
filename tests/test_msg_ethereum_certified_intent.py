@@ -76,15 +76,19 @@ class TestEthereumCertifiedIntent(common.KeepKeyTest):
         sig, screens = self._sign()
         self.assertEqual(len(sig[1]), 32)
 
+        # 7.17 states the depositor whole in the sentence; 7.16 shortened it.
+        depositor_in_sentence = (
+            "0x909Ef6B32DfDc12CA86aA710b54c991af3C5F82E"
+            if self.firmware_at_least("7.17.0") else "0x909E...F82E")
         summary = self.assertShows(
             screens, "RELAY",
-            "Bridge 0.007988 ETH through Relay for 0x909E...F82E; "
-            "delivery is by Relay")
+            "Bridge 0.007988 ETH through Relay for " + depositor_in_sentence +
+            "; delivery is by Relay")
         limits = self.assertShows(screens, "LIMITS", "You spend\n0.007988 ETH")
         contract = self.assertShows(
             screens, "CONTRACT",
             "bridgeDeposit\n0x4cD00E387622C35bDDB9b4c962C136462338BC31")
-        # Shortened in the sentence, so shown in full on its own screen.
+        # Every address also has its own screen.
         depositor = self.assertShows(
             screens, "DEPOSITOR", "0x909Ef6B32DfDc12CA86aA710b54c991af3C5F82E")
         who = next(i for i, sc in enumerate(screens)
