@@ -350,3 +350,104 @@ class TestBaseSafeIncident(Erc7730Harness, common.KeepKeyTest):
                 doc["domain"][field] = value
                 result = self._walk(self._start(), doc=doc, catalog=catalog)[0]
                 self.assertIsInstance(result, proto.Failure)
+
+
+class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
+    """The same MultiSend batch submitted on-chain: execTransaction calldata."""
+    EXEC = ("execTransaction(address to,uint256 value,bytes data,"
+            "uint8 operation,uint256 safeTxGas,uint256 baseGas,"
+            "uint256 gasPrice,address gasToken,address refundReceiver,"
+            "bytes signatures)")
+    MULTISEND = bytes.fromhex("a238cbeb142c10ef7ad8442c6d1f9e89e07e7761")
+
+    def setUp(self):
+        super().setUp()
+        self.requires_fullFeature()
+        self.requires_release_capability("safe-typed-calls")
+        self.setup_mnemonic_abandon()
+        self.client.apply_policy("AdvancedMode", 1)
+
+    def _run(self, amounts=(1500000, 2500000), inner_operation=0, to=None,
+             missing=False, callee="to", **walk):
+        to = to or self.MULTISEND
+        packed = b""
+        for amount in amounts:
+            call = (bytes.fromhex("a9059cbb") + bytes(12)
+                    + bytes.fromhex(RECIPIENT[2:]) + amount.to_bytes(32, "big"))
+            packed += (bytes([inner_operation]) + USDC + bytes(32)
+                       + len(call).to_bytes(32, "big") + call)
+        data = (bytes.fromhex("8d80ff0a") + (32).to_bytes(32, "big")
+                + len(packed).to_bytes(32, "big") + packed
+                + bytes(-len(packed) % 32))
+        word = lambda n: n.to_bytes(32, "big")
+        body = word(len(data)) + data + bytes(-len(data) % 32)
+        signatures = word(65) + bytes([1]) * 65 + bytes(31)
+        arguments = (bytes(12) + to + word(0) + word(320) + word(1)
+                     + bytes(32 * 4) + bytes(12) + self.MULTISEND
+                     + word(320 + len(body)) + body
+                     + signatures)
+        outer = erc7730_compiler.compile_calldata(
+            {"display": {"formats": {self.EXEC: {
+                "intent": "Execute Safe batch", "fields": [
+                    {"path": "data", "label": "Safe call", "format": "calldata",
+                     "params": {"calleePath": callee, "amountPath": "value",
+                                "spenderPath": "@.to"}}]}}}},
+            self.EXEC, 1, ADDRESS, capabilities=EXTENDED_CAPABILITIES)
+        inner = erc7730_compiler.compile_calldata(
+            TRANSFER_DESCRIPTOR, TRANSFER_FORMAT, 1, USDC)
+        start = eth.EthereumSignTx(
+            address_n=PATH, nonce=b"", gas_price=b"\x01",
+            gas_limit=b"\xff\xff", to=ADDRESS, value=b"", chain_id=1,
+            data_length=4 + len(arguments), data_initial_chunk=outer[38:42])
+        baseline = self._walk(start, arguments=arguments)[0]
+        self.assertTrue(baseline.HasField("signature_r"))
+        outer_def = self._definition(outer, self._envelope(outer))
+        entries = [outer_def]
+        if not missing:
+            entries.append(erc7730.Definition(
+                self._envelope(inner), 1, 1, USDC, inner[38:42]))
+        self._load_signer()
+        erc7730.preload(self.client, outer_def)
+        self._drop_setup_screenshots()
+        result = self._walk(start, arguments=arguments,
+                            catalog=erc7730.Catalog(entries), **walk)[0]
+        return result, baseline, arguments
+
+    def _assert_reviewed(self, amounts, **kwargs):
+        result, baseline, _ = self._run(amounts, **kwargs)
+        self.assertEqual((result.signature_r, result.signature_s),
+                         (baseline.signature_r, baseline.signature_s))
+        shown = [body for title, body in self._first_pages()
+                 if title == "Inner field" and body.startswith("Amount")]
+        self.assertEqual(shown, ["Amount:\n%s USDC" % (a / 1e6) for a in amounts])
+
+    def _assert_refused(self, message, **kwargs):
+        result = self._run(**kwargs)[0]
+        self.assertIsInstance(result, proto.Failure)
+        self.assertEqual(result.message, message)
+
+    def test_every_call_is_reviewed_in_order(self):
+        self._assert_reviewed((1500000, 2500000))
+
+    def test_calls_split_across_chunks_are_all_reviewed(self):
+        self._assert_reviewed(tuple(1500000 + 1000000 * i for i in range(8)),
+                              chunk_size=7)
+
+    def test_inner_delegatecall_is_refused(self):
+        self._assert_refused("DELEGATECALL cannot be clear-signed",
+                             inner_operation=1)
+
+    def test_delegatecall_to_another_contract_is_refused(self):
+        self._assert_refused("DELEGATECALL cannot be clear-signed",
+                             to=FORWARDER)
+
+    def test_definition_cannot_name_a_callee_other_than_signed_to(self):
+        self._assert_refused("DELEGATECALL cannot be clear-signed",
+                             to=FORWARDER, callee="refundReceiver")
+
+    def test_call_without_a_definition_is_refused(self):
+        self._assert_refused("Inner call cannot be clear-signed", missing=True)
+
+    def test_declining_a_call_signs_nothing(self):
+        result = self._run(cancel_title="Inner field")[0]
+        self.assertIsInstance(result, proto.Failure)
