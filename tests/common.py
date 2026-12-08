@@ -21,6 +21,7 @@
 
 from __future__ import print_function
 
+import contextlib
 import unittest
 import config
 import time
@@ -331,6 +332,20 @@ class KeepKeyTest(unittest.TestCase):
         reported = self.firmware_capabilities()
         if reported is not None and capability in reported:
             self.skipTest("Firmware provides capability: " + capability)
+
+    @contextlib.contextmanager
+    def declining_unverified(self):
+        """Say no on the "NOT VERIFIED" warning and yes everywhere else.
+        Firmware without unverified-tx-confirm never shows it and refuses by
+        itself."""
+        debug = self.client.debug
+        press = debug.press_button
+        debug.press_button = lambda yes: press(
+            yes and not debug.read_confirm_text()[0].startswith("NOT VERIFIED"))
+        try:
+            yield
+        finally:
+            debug.press_button = press
 
     def requires_taproot(self):
         """Skip unless the firmware reports taproot support.

@@ -395,11 +395,14 @@ class TestMsgTronSignTx(common.KeepKeyTest):
         dirty = raw_data.replace(
             bytes.fromhex("a9059cbb") + b"\0",
             bytes.fromhex("a9059cbb") + b"\x01")
-        response, screens = self._walk_sign(tron_messages.TronSignTx(
-            address_n=msg.address_n, raw_data=dirty))
+        with self.declining_unverified():
+            response, screens = self._walk_sign(tron_messages.TronSignTx(
+                address_n=msg.address_n, raw_data=dirty))
         self.assertIsInstance(response, messages.Failure)
-        self.assertEqual(response.message, "Enable AdvancedMode to blind-sign")
-        self.assertEqual(screens, [])
+        self.assertIn(response.message, ("Enable AdvancedMode to blind-sign",
+                                         "Signing cancelled"))
+        for title, _ in screens:
+            self.assertTrue(title.startswith("NOT VERIFIED"), screens)
 
     def test_tron_sign_empty_raw_data(self):
         """Signing with empty raw_data should be rejected by firmware."""

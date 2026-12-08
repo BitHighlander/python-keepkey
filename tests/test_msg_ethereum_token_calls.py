@@ -11,7 +11,8 @@ PATH = [0x8000002C, 0x8000003C, 0x80000000, 0, 0]
 TOKEN = bytes.fromhex("42" * 20)
 A = "0x" + "24" * 20
 B = "0x" + "11" * 20
-BLOCKED = "Arbitrary contract data signing disabled by policy"
+# What declining the "NOT VERIFIED" warning returns.
+BLOCKED = "Signing cancelled by user"
 
 
 def word(value):
@@ -48,6 +49,8 @@ class TestMsgEthereumTokenCalls(common.KeepKeyTest):
         super().setUp()
         self.requires_fullFeature()
         self.requires_firmware("7.17.0")
+        if "unverified-tx-confirm" not in (self.firmware_capabilities() or ()):
+            self.skipTest("Refusal messages changed with unverified-tx-confirm")
         self.setup_mnemonic_nopin_nopassphrase()
         self.client.apply_policy("AdvancedMode", 0)
 
@@ -80,7 +83,8 @@ class TestMsgEthereumTokenCalls(common.KeepKeyTest):
                 self.assertNotIn("Blocked", [t for t, _ in screens])
 
     def _assert_refused(self, data, value=0, message=BLOCKED):
-        response, _ = self._sign(data, value)
+        with self.declining_unverified():
+            response, _ = self._sign(data, value)
         self.assertIsInstance(response, proto.Failure)
         self.assertEqual(response.message, message)
 

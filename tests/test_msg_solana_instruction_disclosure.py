@@ -114,7 +114,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
         for role in (0, 1, 2, 3):
             data = bytes([6, role, 1]) + new_authority
             raw_tx = build_tx(keys, 1, [(2, [1, 0], data)])
-            with pytest.raises(CallException):
+            with self.declining_unverified(), pytest.raises(CallException):
                 self.client.call(self._request(raw_tx))
 
     def test_token_2022_transfer_checked_with_hook_accounts_is_opaque(self):
@@ -126,7 +126,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
         for hook in (hook_a, hook_b):
             keys = [self.signer, mint, destination, hook, TOKEN_2022_PROGRAM]
             raw_tx = build_tx(keys, 1, [(4, [0, 1, 2, 0, 3], data)])
-            with pytest.raises(CallException):
+            with self.declining_unverified(), pytest.raises(CallException):
                 self.client.call(self._request(raw_tx))
 
     def test_token_2022_fee_transfer_with_extra_accounts_is_opaque(self):
@@ -136,7 +136,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
         keys = [self.signer, b"\x21" * 32, b"\x32" * 32, b"\x43" * 32,
                 TOKEN_2022_PROGRAM]
         raw_tx = build_tx(keys, 1, [(4, [0, 1, 2, 0, 3], data)])
-        with pytest.raises(CallException):
+        with self.declining_unverified(), pytest.raises(CallException):
             self.client.call(self._request(raw_tx))
 
     def _token_2022_transfer(self, source, mint, destination, data,
@@ -208,7 +208,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
         source, mint, destination = b"\x25" * 32, b"\x36" * 32, b"\x47" * 32
         with_fee = lambda fee: (bytes([26, 1]) + struct.pack("<Q", 1) +
                                 bytes([6]) + struct.pack("<Q", fee))
-        with pytest.raises(CallException):
+        with self.declining_unverified(), pytest.raises(CallException):
             self.client.call(self._request(self._token_2022_transfer(
                 source, mint, destination, with_fee(1000))))
         screens = self._sign_and_record(
@@ -307,7 +307,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
         )
         for data in instructions:
             raw_tx = build_tx(keys, 1, [(3, [1, 2, 0], data)])
-            with pytest.raises(CallException):
+            with self.declining_unverified(), pytest.raises(CallException):
                 self.client.call(self._request(raw_tx))
 
     def test_close_account_destination_changes_oled_review(self):
@@ -374,7 +374,7 @@ class TestSolanaInstructionDisclosure(common.KeepKeyTest):
             1,
             [(3, [0, 1, 2], struct.pack("<I", 4) + b"\x99" * 32)],
         )
-        with pytest.raises(CallException):
+        with self.declining_unverified(), pytest.raises(CallException):
             self.client.call(self._request(noncanonical))
 
     def test_all_verified_instruction_fields_change_oled_review(self):

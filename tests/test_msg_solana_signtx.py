@@ -309,7 +309,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
             address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=raw_tx)
 
         self.client.apply_policy('AdvancedMode', False)
-        with self.assertRaises(CallException):
+        with self.declining_unverified(), self.assertRaises(CallException):
             self.client.call(tx)
 
         self.client.apply_policy('AdvancedMode', True)
@@ -335,7 +335,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
             address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=raw_tx)
 
         self.client.apply_policy('AdvancedMode', False)
-        with self.assertRaises(CallException):
+        with self.declining_unverified(), self.assertRaises(CallException):
             self.client.call(tx)
 
         self.client.apply_policy('AdvancedMode', True)
@@ -357,7 +357,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
         tx = messages.SolanaSignTx(
             address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=raw_tx)
         self.client.apply_policy('AdvancedMode', False)
-        with self.assertRaises(CallException):
+        with self.declining_unverified(), self.assertRaises(CallException):
             self.client.call(tx)
         self.client.apply_policy('AdvancedMode', True)
         resp = self.client.call(tx)
@@ -379,7 +379,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
         tx = messages.SolanaSignTx(
             address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=raw_tx)
         self.client.apply_policy('AdvancedMode', False)
-        with self.assertRaises(CallException):
+        with self.declining_unverified(), self.assertRaises(CallException):
             self.client.call(tx)
         self.client.apply_policy('AdvancedMode', True)
         resp = self.client.call(tx)
@@ -592,9 +592,9 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
 
         mine = oversized(self._get_from_pubkey())
         self.client.apply_policy('AdvancedMode', False)
-        with pytest.raises(CallException) as exc:
+        with self.declining_unverified(), pytest.raises(CallException) as exc:
             self.client.call(mine)
-        self.assertIn("AdvancedMode", str(exc.value))
+        self.assertRegex(str(exc.value), "AdvancedMode|cancelled")
 
         self.client.apply_policy('AdvancedMode', True)
         try:
@@ -827,7 +827,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
             token_info=[token_info],
         )
         self.client.apply_policy('AdvancedMode', False)
-        with self.assertRaises(CallException):
+        with self.declining_unverified(), self.assertRaises(CallException):
             self.client.call(tx)
 
         self.client.apply_policy('AdvancedMode', True)
@@ -1266,7 +1266,7 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
 
         # Without AdvancedMode, an ALT-referencing versioned tx should be rejected
         self.client.apply_policy('AdvancedMode', False)
-        with pytest.raises(CallException):
+        with self.declining_unverified(), pytest.raises(CallException):
             self.client.call(messages.SolanaSignTx(
                 address_n=parse_path("m/44'/501'/0'/0'"),
                 raw_tx=raw_tx,

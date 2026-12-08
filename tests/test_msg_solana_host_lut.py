@@ -191,10 +191,11 @@ class TestSolanaHostLookupAccounts(common.KeepKeyTest):
     def test_host_lookup_accounts_never_lift_advanced_mode(self):
         self.client.apply_policy('AdvancedMode', False)
         raw = self._with_payer(JUPITER, JUPITER_PAYER_OFFSET)
-        with self.assertRaises(CallException) as e:
+        with self.declining_unverified(), self.assertRaises(CallException) as e:
             self._sign(raw_tx=raw, lut_account=JUPITER_LOADED)
         if self.firmware_at_least('7.17.0'):
-            self.assertIn('Enable AdvancedMode', e.exception.args[1])
+            self.assertRegex(e.exception.args[1],
+                             'Enable AdvancedMode|Signing cancelled')
         else:
             self.assertIn('Could not parse protocol buffer message', e.exception.args[1])
 

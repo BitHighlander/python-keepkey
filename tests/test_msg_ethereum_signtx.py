@@ -292,16 +292,11 @@ class TestMsgEthereumSigntx(common.KeepKeyTest):
         self.client.apply_policy("AdvancedMode", 0)
 
     def test_ethereum_blind_sign_blocked(self):
-        """AdvancedMode OFF + contract data = device refuses to sign (7.14.2+).
+        """AdvancedMode OFF + contract data: nothing is signed unless the user
+        accepts the unverified warning (older firmware refuses outright).
 
-        OLED shows the blind-sign refusal, then Failure. The wire message is
-        7.14.2's "Arbitrary contract data signing disabled by policy", which
-        replaced alpha's shorter "Blind signing disabled" -- it names WHICH
-        policy refused and what it refused.
-        The device identifies the transaction destination, displays one
-        non-approving Blocked notice, then returns the policy failure. The
-        exact two-ButtonRequest -> Failure sequence proves the host cannot
-        advance from that notice into a signing approval.
+        The destination screen, then one ButtonRequest (the warning, or the
+        older Blocked notice), then Failure when it is declined.
         """
         self.requires_firmware("7.14.2")
         self.requires_fullFeature()
@@ -309,16 +304,13 @@ class TestMsgEthereumSigntx(common.KeepKeyTest):
         self.client.apply_policy("AdvancedMode", 0)
         common.reset_screenshot_capture(self.client)
 
-        with self.client:
+        with self.declining_unverified(), self.client:
             self.client.set_expected_responses([
                 proto.ButtonRequest(
                     code=proto_types.ButtonRequest_ConfirmOutput),
                 proto.ButtonRequest(
                     code=proto_types.ButtonRequest_Other),
-                proto.Failure(
-                    code=proto_types.Failure_ActionCancelled,
-                    message=(
-                        "Arbitrary contract data signing disabled by policy")),
+                proto.Failure(code=proto_types.Failure_ActionCancelled),
             ])
             try:
                 self.client.ethereum_sign_tx(
@@ -335,9 +327,9 @@ class TestMsgEthereumSigntx(common.KeepKeyTest):
                 self.fail(
                     "Expected Failure -- blind signing should be blocked")
             except CallException as e:
-                self.assertIn(
-                    "Arbitrary contract data signing disabled by policy",
-                    str(e))
+                self.assertRegex(
+                    str(e),
+                    "disabled by policy|Signing cancelled by user")
 
     def test_ethereum_blind_sign_allowed(self):
         """AdvancedMode ON permits opaque contract-data signing (7.14.2+).
