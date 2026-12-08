@@ -368,7 +368,8 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         self.client.apply_policy("AdvancedMode", 1)
 
     def _run(self, amounts=(1500000, 2500000), inner_operation=0, to=None,
-             missing=False, callee="to", **walk):
+             missing=False, callee="to", amount_path="value", fields=None,
+             value=0, **walk):
         to = to or self.MULTISEND
         packed = b""
         for amount in amounts:
@@ -382,15 +383,15 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         word = lambda n: n.to_bytes(32, "big")
         body = word(len(data)) + data + bytes(-len(data) % 32)
         signatures = word(65) + bytes([1]) * 65 + bytes(31)
-        arguments = (bytes(12) + to + word(0) + word(320) + word(1)
+        arguments = (bytes(12) + to + word(value) + word(320) + word(1)
                      + bytes(32 * 4) + bytes(12) + self.MULTISEND
                      + word(320 + len(body)) + body
                      + signatures)
         outer = erc7730_compiler.compile_calldata(
             {"display": {"formats": {self.EXEC: {
-                "intent": "Execute Safe batch", "fields": [
+                "intent": "Execute Safe batch", "fields": fields or [
                     {"path": "data", "label": "Safe call", "format": "calldata",
-                     "params": {"calleePath": callee, "amountPath": "value",
+                     "params": {"calleePath": callee, "amountPath": amount_path,
                                 "spenderPath": "@.to"}}]}}}},
             self.EXEC, 1, ADDRESS, capabilities=EXTENDED_CAPABILITIES)
         inner = erc7730_compiler.compile_calldata(
@@ -420,6 +421,9 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         shown = [body for title, body in self._first_pages()
                  if title == "Inner field" and body.startswith("Amount")]
         self.assertEqual(shown, ["Amount:\n%s USDC" % (a / 1e6) for a in amounts])
+        self.assertEqual(
+            [body for title, body in self._first_pages() if title == "Safe batch"],
+            ["Call %d of %d" % (i + 1, len(amounts)) for i in range(len(amounts))])
 
     def _assert_refused(self, message, **kwargs):
         result = self._run(**kwargs)[0]
@@ -442,8 +446,17 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
                              to=FORWARDER)
 
     def test_definition_cannot_name_a_callee_other_than_signed_to(self):
-        self._assert_refused("DELEGATECALL cannot be clear-signed",
+        self._assert_refused("Not the Safe's call",
                              to=FORWARDER, callee="refundReceiver")
+
+    def test_definition_without_the_call_is_refused(self):
+        self._assert_refused(
+            "Safe call not shown", to=FORWARDER,
+            fields=[{"path": "safeTxGas", "label": "Gas", "format": "raw"}])
+
+    def test_value_comes_from_the_signed_word(self):
+        result = self._run(value=5, amount_path="safeTxGas")[0]
+        self.assertTrue(result.HasField("signature_r"))
 
     def test_call_without_a_definition_is_refused(self):
         self._assert_refused("Inner call cannot be clear-signed", missing=True)
