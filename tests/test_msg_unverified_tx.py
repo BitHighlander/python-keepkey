@@ -116,13 +116,33 @@ class TestMsgUnverifiedTx(common.KeepKeyTest):
                                     raw_data=_trc10_raw_data(owner)),
                     tron.TronSignedTx, ["Destination and amount unknown"])
 
-    def test_ton(self):
-        for size in (32, 64):
-            with self.subTest(size=size):
-                self._check(
-                    ton.TonSignTx(address_n=parse_path("m/44'/607'/0'"),
-                                  raw_tx=b"\x5a" * size),
-                    ton.TonSignedTx, ["%d-byte TON transaction" % size])
+    def test_ton_blind_hash_stays_gated(self):
+        response, _ = self._walk(ton.TonSignTx(
+            address_n=parse_path("m/44'/607'/0'"), raw_tx=b"\x5a" * 32))
+        self.assertIsInstance(response, proto.Failure)
+        self.assertEqual(response.message,
+                         "Transaction signing disabled by policy")
+
+    def _exec(self, operation, first=None):
+        data = (bytes.fromhex("6a761202") + bytes(96) +
+                operation.to_bytes(32, "big") + bytes(64))
+        return eth.EthereumSignTx(
+            address_n=parse_path("m/44'/60'/0'/0/0"), nonce=b"\x01",
+            gas_price=b"\x14", gas_limit=b"\x01\x00\x00", to=CONTRACT,
+            chain_id=1, data_length=len(data),
+            data_initial_chunk=data[:first])
+
+    def test_a_safe_delegatecall_has_its_own_warning(self):
+        for operation, expected in ((0, False), (1, True)):
+            response, screens = self._walk(self._exec(operation))
+            self.assertIsInstance(response, eth.EthereumTxRequest)
+            self.assertEqual("DELEGATECALL" in [t for t, _ in screens],
+                             expected)
+        self._check(self._exec(1), eth.EthereumTxRequest, ["Runs other code"])
+
+    def test_a_short_first_chunk_signs_nothing(self):
+        response, _ = self._walk(self._exec(1, first=3))
+        self.assertIsInstance(response, proto.Failure)
 
 
 if __name__ == "__main__":
