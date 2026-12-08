@@ -359,19 +359,47 @@ class TestMsgTronSignTx(common.KeepKeyTest):
             signers.add(_tron_address(b"\x41" + keccak256(point)[-20:]))
         self.assertIn(owner, signers)
 
-    def test_tron_sign_trc20_unknown_contract_needs_advanced_mode(self):
-        """A transfer() call to a contract outside the trusted table is not
-        clear-signed: without AdvancedMode it is refused before any screen."""
+    def test_tron_sign_trc20_unknown_contract_signs_in_base_units(self):
+        """A transfer() or approve() of a contract outside the trusted table
+        signs without AdvancedMode: contract, counterparty and base units."""
         self.requires_fullFeature()
-        self.requires_firmware("7.15.0")
-        self.requires_release_capability("tron-trc20-review")
+        self.requires_firmware("7.17.0")
         self.setup_mnemonic_allallall()
         self.client.apply_policy("AdvancedMode", 0)
 
-        _, _, _, msg = self._trc20_request(b"\x41" + b"\x33" * 20)
-        response = self.client.call_raw(msg)
+        contract = b"\x41" + b"\x33" * 20
+        named = ("Token contract %s" % _tron_address(contract))
+        _, to, raw_data, msg = self._trc20_request(contract)
+        spender = _tron_address(to)
+        response, screens = self._walk_sign(msg)
+        self.assertIsInstance(response, tron_messages.TronSignedTx)
+        self.assertEqual(screens[:2], [
+            ("TRC-20 Transfer", named),
+            ("TRC-20 Transfer", "Send 1500000 base units to %s?" % spender)])
+
+        for amount, title, body in (
+                (1500000, "TRC-20 Approve",
+                 "Allow %s amount or token ID: 1500000?" % spender),
+                ((1 << 256) - 1, "UNLIMITED approval",
+                 "Allow %s to spend ALL your tokens?" % spender)):
+            approve = raw_data.replace(
+                bytes.fromhex("a9059cbb"), bytes.fromhex("095ea7b3")).replace(
+                (1500000).to_bytes(32, "big"), amount.to_bytes(32, "big"))
+            response, screens = self._walk_sign(tron_messages.TronSignTx(
+                address_n=msg.address_n, raw_data=approve))
+            self.assertIsInstance(response, tron_messages.TronSignedTx)
+            self.assertEqual(screens[:2],
+                             [("TRC-20 Approve", named), (title, body)])
+
+        # Control: a dirty address word is not decoded and stays blind.
+        dirty = raw_data.replace(
+            bytes.fromhex("a9059cbb") + b"\0",
+            bytes.fromhex("a9059cbb") + b"\x01")
+        response, screens = self._walk_sign(tron_messages.TronSignTx(
+            address_n=msg.address_n, raw_data=dirty))
         self.assertIsInstance(response, messages.Failure)
         self.assertEqual(response.message, "Enable AdvancedMode to blind-sign")
+        self.assertEqual(screens, [])
 
     def test_tron_sign_empty_raw_data(self):
         """Signing with empty raw_data should be rejected by firmware."""

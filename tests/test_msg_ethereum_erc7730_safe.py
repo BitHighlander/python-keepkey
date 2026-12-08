@@ -443,8 +443,11 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
                              safe=FORWARDER)
 
     def test_any_address_is_only_for_the_safes_own_calls(self):
+        descriptor = {"display": {"formats": {TRANSFER_FORMAT: {
+            "intent": "Transfer", "fields": [
+                {"path": "amount", "label": "Amount", "format": "raw"}]}}}}
         program = erc7730_compiler.compile_calldata(
-            TRANSFER_DESCRIPTOR, TRANSFER_FORMAT, 1, USDC, any_address=True)
+            descriptor, TRANSFER_FORMAT, 1, USDC, any_address=True)
         start = eth.EthereumSignTx(
             address_n=PATH, nonce=b"", gas_price=b"\x01",
             gas_limit=b"\xff\xff", to=USDC, value=b"", chain_id=1,
@@ -455,6 +458,42 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         result = self.client.call_raw(start)
         self.assertEqual(result.message,
                          "ERC-7730 definition does not match transaction")
+
+    DEPOSIT = "deposit(uint256 assets,address receiver)"
+
+    def _vault(self, assets_format, params=None):
+        field = {"path": "assets", "label": "Assets", "format": assets_format}
+        if params:
+            field["params"] = params
+        return erc7730_compiler.compile_calldata(
+            {"display": {"formats": {self.DEPOSIT: {
+                "intent": "Vault deposit", "fields": [
+                    field, {"path": "receiver", "label": "Receiver",
+                            "format": "addressName"}]}}}},
+            self.DEPOSIT, 1, ADDRESS, any_address=True)
+
+    def test_any_address_covers_an_erc4626_deposit_in_raw_units(self):
+        program = self._vault("raw")
+        arguments = (5).to_bytes(32, "big") + bytes(12) + FORWARDER
+        start = eth.EthereumSignTx(
+            address_n=PATH, nonce=b"", gas_price=b"\x01",
+            gas_limit=b"\xff\xff", to=FORWARDER, value=b"", chain_id=1,
+            data_length=68, data_initial_chunk=program[38:42])
+        self._load_signer()
+        envelope = self._envelope(program)
+        erc7730.preload(self.client, self._definition(program, envelope))
+        result = self._walk(start, envelope=envelope, arguments=arguments)[0]
+        self.assertTrue(result.HasField("signature_r"), result)
+
+    def test_any_address_may_not_name_a_token_or_scale_an_amount(self):
+        self._load_signer()
+        for name, params in (("tokenAmount", {"tokenPath": "@.to"}),
+                             ("amount", None),
+                             ("unit", {"base": "USDC", "decimals": 6})):
+            with self.subTest(name):
+                program = self._vault(name, params)
+                response = self._raw_preload(self._envelope(program))
+                self.assertIsInstance(response, proto.Failure)
 
     def test_calls_split_across_chunks_are_all_reviewed(self):
         self._assert_reviewed(tuple(1500000 + 1000000 * i for i in range(8)),
