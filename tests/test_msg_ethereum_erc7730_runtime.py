@@ -1839,7 +1839,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                   "bool shouldRevert)")
     DELEGATECALL = ("DELEGATECALL",
                     "Runs the contract in 'to' as the Safe, with its full "
-                    "authority. Not checked.")
+                    "authority.")
     SAFE_EMBEDDED_FIELDS = [
         {"path": "data", "label": "Transaction", "format": "calldata",
          "params": {"calleePath": "to", "amountPath": "value",
@@ -1911,9 +1911,8 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                 self.assertNotIn("Inner field", titles)
                 self.assertEqual(max(depths), 0)
 
-    def test_safe_delegatecall_is_named_when_no_field_embeds_it(self):
-        # A definition that shows `data` raw, or not at all, still gets the
-        # DELEGATECALL screen before its fields, then signs.
+    def test_safe_call_a_definition_does_not_embed_is_refused(self):
+        # A definition that shows `data` raw is not clear-signing a Safe call.
         self.requires_firmware("7.17.0")
         fields = [{"path": "to", "label": "To", "format": "raw"},
                   {"path": "data", "label": "Data", "format": "raw"}]
@@ -1921,16 +1920,16 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
             for operation in (1, 0):
                 arguments, outer_def, _ = self._safe_exec(
                     signature, operation, fields)
-                self._exec_certified(arguments, erc7730.Catalog((outer_def,)))
-                shown = [page[0] for page in
-                         self._after_intent(self._first_pages())
-                         if page[0] not in ORDINARY_REVIEW]
-                self.assertEqual(shown, (["DELEGATECALL"] if operation else []) +
-                                 ["Signer field", "Signer field"])
-                if operation:
-                    self.assertEqual(
-                        self._after_intent(self._first_pages())[0],
-                        self.DELEGATECALL)
+                erc7730.preload(self.client, outer_def)
+                self._drop_setup_screenshots()
+                start = self._audit_start(self._exec_outer[0],
+                                          4 + len(arguments))
+                result, _, _, _ = self._walk(
+                    start, b"", arguments=arguments,
+                    catalog=erc7730.Catalog((outer_def,)))
+                assert_failure(self, result, types.Failure_SyntaxError,
+                               "Safe call or refund not shown")
+                self.assertNotIn(types.ButtonRequest_SignTx, self.button_codes)
 
     def test_declining_the_delegatecall_screen_cancels(self):
         self.requires_firmware("7.17.0")
