@@ -35,7 +35,7 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
 
     def _run(self, amounts=(1500000, 2500000), inner_operation=0, to=None,
              missing=False, callee="to", amount_path="value", fields=None,
-             value=0, **walk):
+             value=0, gas_price=0, **walk):
         to = to or self.MULTISEND
         packed = b""
         for amount in amounts:
@@ -50,7 +50,7 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         body = word(len(data)) + data + bytes(-len(data) % 32)
         signatures = word(65) + bytes([1]) * 65 + bytes(31)
         arguments = (bytes(12) + to + word(value) + word(320) + word(1)
-                     + bytes(32 * 4) + bytes(12) + self.MULTISEND
+                     + bytes(32 * 2) + word(gas_price) + bytes(32) + bytes(12) + self.MULTISEND
                      + word(320 + len(body)) + body
                      + signatures)
         outer = erc7730_compiler.compile_calldata(
@@ -117,12 +117,15 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
 
     def test_definition_without_the_call_is_refused(self):
         self._assert_refused(
-            "Safe call not shown", to=FORWARDER,
+            "Safe call or refund not shown", to=FORWARDER,
             fields=[{"path": "safeTxGas", "label": "Gas", "format": "raw"}])
 
     def test_value_comes_from_the_signed_word(self):
         result = self._run(value=5, amount_path="safeTxGas")[0]
         self.assertTrue(result.HasField("signature_r"))
+
+    def test_a_gas_refund_is_refused(self):
+        self._assert_refused("Safe call or refund not shown", gas_price=1)
 
     def test_call_without_a_definition_is_refused(self):
         self._assert_refused("Inner call cannot be clear-signed", missing=True)
