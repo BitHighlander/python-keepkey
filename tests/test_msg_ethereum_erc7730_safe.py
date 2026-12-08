@@ -369,7 +369,7 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
 
     def _run(self, amounts=(1500000, 2500000), inner_operation=0, to=None,
              missing=False, callee="to", amount_path="value", fields=None,
-             value=0, gas_price=0, **walk):
+             value=0, gas_price=0, safe=ADDRESS, any_address=False, **walk):
         to = to or self.MULTISEND
         packed = b""
         for amount in amounts:
@@ -393,12 +393,13 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
                     {"path": "data", "label": "Safe call", "format": "calldata",
                      "params": {"calleePath": callee, "amountPath": amount_path,
                                 "spenderPath": "@.to"}}]}}}},
-            self.EXEC, 1, ADDRESS, capabilities=EXTENDED_CAPABILITIES)
+            self.EXEC, 1, ADDRESS, capabilities=EXTENDED_CAPABILITIES,
+            any_address=any_address)
         inner = erc7730_compiler.compile_calldata(
             TRANSFER_DESCRIPTOR, TRANSFER_FORMAT, 1, USDC)
         start = eth.EthereumSignTx(
             address_n=PATH, nonce=b"", gas_price=b"\x01",
-            gas_limit=b"\xff\xff", to=ADDRESS, value=b"", chain_id=1,
+            gas_limit=b"\xff\xff", to=safe, value=b"", chain_id=1,
             data_length=4 + len(arguments), data_initial_chunk=outer[38:42])
         baseline = self._walk(start, arguments=arguments)[0]
         self.assertTrue(baseline.HasField("signature_r"))
@@ -432,6 +433,28 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
 
     def test_every_call_is_reviewed_in_order(self):
         self._assert_reviewed((1500000, 2500000))
+
+    def test_an_any_address_definition_reviews_any_safe(self):
+        self._assert_reviewed((1500000, 2500000), safe=FORWARDER,
+                              any_address=True)
+
+    def test_an_exact_definition_does_not_cover_another_safe(self):
+        self._assert_refused("ERC-7730 definition does not match transaction",
+                             safe=FORWARDER)
+
+    def test_any_address_is_only_for_the_safes_own_calls(self):
+        program = erc7730_compiler.compile_calldata(
+            TRANSFER_DESCRIPTOR, TRANSFER_FORMAT, 1, USDC, any_address=True)
+        start = eth.EthereumSignTx(
+            address_n=PATH, nonce=b"", gas_price=b"\x01",
+            gas_limit=b"\xff\xff", to=USDC, value=b"", chain_id=1,
+            data_length=68, data_initial_chunk=program[38:42])
+        self._load_signer()
+        erc7730.preload(self.client,
+                        self._definition(program, self._envelope(program)))
+        result = self.client.call_raw(start)
+        self.assertEqual(result.message,
+                         "ERC-7730 definition does not match transaction")
 
     def test_calls_split_across_chunks_are_all_reviewed(self):
         self._assert_reviewed(tuple(1500000 + 1000000 * i for i in range(8)),

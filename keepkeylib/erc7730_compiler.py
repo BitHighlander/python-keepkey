@@ -368,7 +368,10 @@ class CalldataCompiler(object):
                  provider_id=1, issuance_epoch=0, revocation_epoch=0,
                  token_records=(), network_records=(), definition_kind=1,
                  primary_type_hash=None, domain_constraints=(),
-                 trailing_data=False):
+                 trailing_data=False, any_address=False):
+        # Zero header contract: Safe calls at any address; `address` stays
+        # as the deployment record (the singleton the ABI came from).
+        self.any_address = bool(any_address)
         self.descriptor = descriptor
         self.signature = signature
         self.chain_id = int(chain_id)
@@ -1007,7 +1010,8 @@ class CalldataCompiler(object):
                               for f in formatters) else 0)
         header = (b"C773" + bytes([1, 2, program_flags,
                                    self.definition_kind]) + _u16(0) +
-                  _u64(self.chain_id) + self.address + selector +
+                  _u64(self.chain_id) +
+                  (bytes(20) if self.any_address else self.address) + selector +
                   hashlib.sha256(source).digest() + COMPILER_ID + token_hash +
                   _u32(self.provider_id) + _u32(self.issuance_epoch) +
                   _u32(self.revocation_epoch) + bytes([len(sections)]))
