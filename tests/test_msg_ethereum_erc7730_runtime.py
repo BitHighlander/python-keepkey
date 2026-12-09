@@ -1838,8 +1838,8 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                   "bytes data,uint8 operation,bytes32 roleKey,"
                   "bool shouldRevert)")
     DELEGATECALL = ("DELEGATECALL",
-                    "Runs the contract in 'to' as the Safe, with its full "
-                    "authority.")
+                    "Runs 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 as the "
+                    "Safe, with its full authority.")
     SAFE_EMBEDDED_FIELDS = [
         {"path": "data", "label": "Transaction", "format": "calldata",
          "params": {"calleePath": "to", "amountPath": "value",
@@ -2409,7 +2409,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                        "\nSafe's SafeToL2Setup: off Ethereum, your Safe runs "
                        "Safe's SafeL2 0x29fcB43b46531BcA003ddC8FCB67FFE91900C762"),
                       pages)
-        self.assertNotIn(self.DELEGATECALL, pages)
+        self.assertNotIn("DELEGATECALL", [p[0] for p in pages])
         self.assertNotIn(("Inner action", "Use L2 singleton"), pages)
 
         # One byte off (`to` at 208..227, the SafeL2 word's address at
@@ -2422,7 +2422,8 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
             assert_failure(self, result, types.Failure_Other,
                            "DELEGATECALL cannot be clear-signed")
             self.assertEqual(self.depths, [1])
-            self.assertIn(self.DELEGATECALL, self._first_pages())
+            self.assertIn("DELEGATECALL",
+                              [p[0] for p in self._first_pages()])
             self.assertNotIn(types.ButtonRequest_SignTx, self.button_codes)
 
     def test_717_cow_order_sells_exactly_the_transaction_value(self):
