@@ -82,6 +82,37 @@ class TestMsgEthereumTokenCalls(common.KeepKeyTest):
                 self.assertNotIn("...", text)
                 self.assertNotIn("Blocked", [t for t, _ in screens])
 
+    def test_final_screen_names_what_is_sent(self):
+        wanted = {"approve": "Send the approval from your wallet",
+                  "grant all": "Send the approval from your wallet",
+                  "revoke all": "Send the approval from your wallet",
+                  "increaseAllowance": "Send the approval from your wallet",
+                  "decreaseAllowance": "Send the approval from your wallet",
+                  "transfer": "Send the tokens from your wallet",
+                  "transferFrom": "Send the tokens from your wallet",
+                  "safeTransferFrom": "Send the tokens from your wallet"}
+        for name, phrase in wanted.items():
+            with self.subTest(name):
+                response, screens = self._sign(CALLS[name][0])
+                self.assertIsInstance(response, eth.EthereumTxRequest)
+                last = [s for s in screens
+                        if s[0].startswith(("Transaction", "Tx on"))]
+                self.assertIn(phrase, "".join(b for _, b in last), screens)
+                self.assertNotIn("the message", "".join(b for _, b in last))
+
+    def test_large_amount_stays_whole_on_one_screen(self):
+        for name, amount in (("approve", (1 << 255) - 1),
+                             ("transferFrom", (1 << 256) - 1),
+                             ("transfer", (1 << 256) - 1)):
+            with self.subTest(name):
+                data = bytearray(CALLS[name][0])
+                data[-32:] = amount.to_bytes(32, "big")
+                response, screens = self._sign(bytes(data))
+                self.assertIsInstance(response, eth.EthereumTxRequest)
+                holders = [b for _, b in screens if str(amount) in b]
+                self.assertEqual(len(holders), 1)
+                self.assertIn(str(amount), "".join(b for _, b in screens))
+
     def _assert_refused(self, data, value=0, message=BLOCKED):
         with self.declining_unverified():
             response, _ = self._sign(data, value)
