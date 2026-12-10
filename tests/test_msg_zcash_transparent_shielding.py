@@ -122,10 +122,9 @@ class TestZcashTransparentShielding(common.KeepKeyTest):
     def setUp(self):
         super().setUp()
         # Bitcoin-only builds have no Zcash (KK_ZCASH_PRIVACY OFF); the device
-        # correctly answers "Unknown message". skipTest in setUp bypasses
-        # tearDown, so close the transport via a cleanup instead.
+        # correctly answers "Unknown message". (KeepKeyTest closes the client
+        # in a cleanup, which also runs when setUp skips.)
         if self.client.features.firmware_variant in ("KeepKeyBTC", "EmulatorBTC"):
-            self.addCleanup(self.client.close)
             self.skipTest("Zcash is not in the bitcoin-only firmware")
         # These tests assert the final ZIP-244 wire contract, which ships from
         # 7.15.0. 7.14.x releases answer "Unknown message" to ZcashSignPCZT,
@@ -136,12 +135,8 @@ class TestZcashTransparentShielding(common.KeepKeyTest):
         # empty, so requires_message would not probe at all, and
         # ZcashPCZTAction is refused outside a session, so it would skip on
         # exactly the firmware that has the engine.
-        try:
-            self.requires_firmware("7.15.0")
-            self.requires_message("ZcashSignPCZT")
-        except unittest.SkipTest:
-            self.addCleanup(self.client.close)
-            raise
+        self.requires_firmware("7.15.0")
+        self.requires_message("ZcashSignPCZT")
 
     def _make_transparent_input(self, index=0, address_n=None, amount=VALUE,
                                 script_pubkey=None):
