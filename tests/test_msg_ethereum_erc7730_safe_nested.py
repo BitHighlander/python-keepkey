@@ -399,8 +399,10 @@ class TestRealSafeFixtures(Certified, Erc7730Harness, common.KeepKeyTest):
         with open(os.path.join(FIXTURES, name + ".json")) as stream:
             return json.load(stream)["typedData"]
 
-    def _run(self, name, usdc=False):
+    def _run(self, name, usdc=False, keep=None):
         doc = self._fixture(name)
+        if keep is not None:
+            doc = first_calls(doc, keep)
         chain = int(doc["domain"]["chainId"])
         safe = bytes.fromhex(doc["domain"]["verifyingContract"][2:])
         outer = self._signed(erc7730_compiler.compile_eip712(
@@ -422,7 +424,9 @@ class TestRealSafeFixtures(Certified, Erc7730Harness, common.KeepKeyTest):
             doc=doc, catalog=erc7730.Catalog(entries), max_steps=80000)[0]
         text = "\n".join("%s | %s" % p for p in self.screens)
         if REPLAY_OUT:
-            with open(os.path.join(REPLAY_OUT, name + ".txt"), "w") as out:
+            tag = name + ("-first%d" % keep if keep else "") + (
+                "-usdc-defs" if usdc else "")
+            with open(os.path.join(REPLAY_OUT, tag + ".txt"), "w") as out:
                 out.write("result: %s\n%s\n" % (
                     getattr(result, "message", type(result).__name__), text))
         return result, "\n".join(body for _, body in self.screens)
@@ -464,6 +468,56 @@ class TestRealSafeFixtures(Certified, Erc7730Harness, common.KeepKeyTest):
         result, _ = self._run("base-multisend-permit2-swap", usdc=True)
         self.assertIsInstance(result, proto.Failure)
         self.assertEqual(result.message, "Inner call cannot be clear-signed")
+
+
+    def test_token_calls_without_token_definitions_are_read_natively(self):
+        """Row 82, round 2: no USDC definition. The two transfer()s and the
+        approve() are read by the device itself; the Aave call (no
+        definition) still ends the review."""
+        result, shown = self._run("base-multisend-usdc-aave")
+        self.assertIsInstance(result, proto.Failure)
+        self.assertEqual(result.message, "Inner call cannot be clear-signed")
+        transfers = [b for t, b in self.screens if t == "Token transfer"
+                     and b.startswith("Sends")]
+        self.assertEqual(len(transfers), 2)
+        self.assertIn("0xdceb0Bb3311342e3ce9e49f57aFfCE9dEac40bA1".lower(),
+                      shown.replace("\n", "").lower())
+        self.assertEqual(len([b for t, b in self.screens
+                              if t == "Token approval"
+                              and b.startswith("Contract")]), 1)
+
+    def test_plain_token_batch_signs_with_batch_8_alone(self):
+        """Row 82: the real batch's first three calls (two USDC transfers
+        and an approve, real bytes), re-packed without the Aave call: signed
+        with batch 8 and no token definition. SYNTHETIC batch of real calls."""
+        result, shown = self._run("base-multisend-usdc-aave", keep=3)
+        self.assertIsInstance(result, eth.EthereumTypedDataSignature, result)
+        self.assertEqual(
+            [b for t, b in self.screens if t == "Safe batch"],
+            ["Call 1 of 3", "Call 2 of 3", "Call 3 of 3"])
+        self.assertEqual(len([b for t, b in self.screens
+                              if t == "Token transfer"
+                              and b.startswith("Sends")]), 2)
+        self.assertNotIn("...", shown)
+
+
+def first_calls(doc, keep):
+    """The SafeTx with its MultiSend batch cut to its first `keep` calls."""
+    import copy
+    doc = copy.deepcopy(doc)
+    data = bytes.fromhex(doc["message"]["data"][2:])
+    assert data[:4] == bytes.fromhex("8d80ff0a")
+    length = int.from_bytes(data[36:68], "big")
+    packed, at, calls = data[68:68 + length], 0, []
+    while at < len(packed):
+        size = int.from_bytes(packed[at + 53:at + 85], "big")
+        calls.append(packed[at:at + 85 + size])
+        at += 85 + size
+    kept = b"".join(calls[:keep])
+    body = (32).to_bytes(32, "big") + len(kept).to_bytes(32, "big") + kept
+    body += bytes(-len(body) % 32)
+    doc["message"]["data"] = "0x8d80ff0a" + body.hex()
+    return doc
 
 
 class TestComposableCowCreate(Certified, Erc7730Harness, common.KeepKeyTest):

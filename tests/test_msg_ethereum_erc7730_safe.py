@@ -160,11 +160,26 @@ class TestMsgEthereumErc7730Safe(Erc7730Harness, common.KeepKeyTest):
             self.assertNotIn("Unverified data", [title for title, _ in pages])
 
     def test_missing_inner_metadata_refuses_before_signing(self):
-        doc = safe_doc()
+        # Any inner call but a whole ERC-20 transfer()/approve() (here
+        # transferFrom) is refused without its definition.
+        call = (bytes.fromhex("23b872dd") + bytes(12) + USDC + bytes(12) +
+                bytes.fromhex(RECIPIENT[2:]) + (1500000).to_bytes(32, "big"))
+        doc = safe_doc(data=call)
         result = self._walk(self._start(), doc=doc,
                             catalog=self._catalog(doc, missing=True))[0]
         self.assertIsInstance(result, proto.Failure)
         self.assertEqual(result.message, "Inner call cannot be clear-signed")
+
+    def test_missing_token_definition_reads_the_transfer_natively(self):
+        # Round 2: a whole inner ERC-20 transfer() with no definition is read
+        # by the device itself, recipient whole, as a top-level one is.
+        doc = safe_doc()
+        result = self._walk(self._start(), doc=doc,
+                            catalog=self._catalog(doc, missing=True))[0]
+        self.assertIsInstance(result, eth.EthereumTypedDataSignature)
+        shown = "".join(b for t, b in self.screens if t == "Token transfer")
+        self.assertIn(RECIPIENT[2:].lower(), shown.replace("\n", "").lower())
+        self.assertIn("1.5 USDC", shown)
 
     def test_delegatecall_cannot_claim_the_callees_normal_action(self):
         doc = safe_doc(operation=1)
@@ -316,10 +331,16 @@ class TestBaseSafeIncident(Erc7730Harness, common.KeepKeyTest):
         self.assertIn("Verified by KeepKey", [title for title, _ in pages])
         self.assertNotIn("Unverified data", [title for title, _ in pages])
 
-    def test_actual_base_missing_token_definition_refuses(self):
+    def test_actual_base_missing_token_definition_is_read_natively(self):
+        # Round 2: no USDC definition. The device reads the transfer() itself
+        # and shows the whole recipient and the base units it moves.
         doc = self._incident()
         result = self._walk(self._start(), doc=doc, catalog=self._catalog(doc, missing=True))[0]
-        self.assertIsInstance(result, proto.Failure)
+        self.assertIsInstance(result, eth.EthereumTypedDataSignature)
+        shown = "".join(b for t, b in self.screens
+                        if t == "Token transfer").replace("\n", "")
+        self.assertIn("4efb11f884a2ead4c1f4e4f4d2841f207dba14dd", shown.lower())
+        self.assertIn("8000000", shown)
 
     def test_changed_signed_bytes_during_inner_replay_refuse(self):
         # Domain facts are collected once and retained by the device. Replays
@@ -576,8 +597,14 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
     def test_a_gas_refund_is_refused(self):
         self._assert_refused("Safe call or refund not shown", gas_price=1)
 
-    def test_call_without_a_definition_is_refused(self):
-        self._assert_refused("Inner call cannot be clear-signed", missing=True)
+    def test_call_without_a_definition_is_read_natively(self):
+        # Round 2: whole ERC-20 transfer()s with no definition are read by
+        # the device itself, one screen set per batch call.
+        result = self._run(missing=True)[0]
+        self.assertIsInstance(result, eth.EthereumTxRequest)
+        self.assertTrue(result.HasField("signature_r"))
+        self.assertEqual(
+            len([b for t, b in self._first_pages() if t == "Token transfer"]), 2)
 
     def test_declining_a_call_signs_nothing(self):
         result = self._run(cancel_title="Inner field")[0]

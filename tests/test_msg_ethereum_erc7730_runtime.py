@@ -1816,7 +1816,8 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
 
     def test_inner_call_without_a_definition_is_refused_from_716(self):
         self.requires_firmware("7.16.0")
-        _, arguments, outer_def, _ = self._exec_setup()
+        # Not a whole two-word transfer() (round 2 reads those natively).
+        _, arguments, outer_def, _ = self._exec_setup(inner_suffix=bytes(32))
         self._exec_refused(arguments, erc7730.Catalog((outer_def,)))
 
     # 7.17: a Safe exec whose operation is not 0 (CALL) delegatecalls its
