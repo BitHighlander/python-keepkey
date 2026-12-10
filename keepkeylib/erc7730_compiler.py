@@ -378,7 +378,7 @@ class CalldataCompiler(object):
                    "unit": 7, "enum": 8, "chainId": 9,
                    "addressName": 10, "tokenTicker": 11,
                    "interoperableAddress": 12, "calldata": 13,
-                   "encrypted": 14}
+                   "encrypted": 14, "solanaAddress": 15}
 
     def __init__(self, descriptor, signature, chain_id, address,
                  provider_id=1, issuance_epoch=0, revocation_epoch=0,
@@ -1081,6 +1081,7 @@ DEVICE_CAPABILITIES = {
         10: ({1: _PATH}, frozenset((1,))),                       # addressName
         13: ({1: _PATH, 15: _PATH, 17: _PATH, 18: _PATH},        # calldata
              frozenset((1, 15))),
+        15: ({1: _PATH}, frozenset((1,))),                       # solanaAddress
     },
     "path_sources": frozenset((1, 2, 3)),
     # @.from, @.to and @.value for calldata definitions
@@ -1121,6 +1122,7 @@ EXTENDED_CAPABILITIES = dict(
 # The verifier's table limits (erc7730_catalog.c).
 TABLE_LIMITS = {1: 96, 2: 64, 3: 64, 4: 64, 5: 32, 6: 64, 7: 64, 8: 64}
 # Value classes: 1-7 are ABI leaf kinds; literals map to what they hold.
+CLASS_FIXED_BYTES = 5
 CLASS_BYTES = 6
 (CLASS_UINT, CLASS_INT, CLASS_ADDRESS, CLASS_BOOL, CLASS_STRING,
  CLASS_STRING_REF, CLASS_ALIAS_SET, CLASS_UINT_SMALL, CLASS_DATE_ENCODING,
@@ -1152,6 +1154,7 @@ def _value_allowed(kind, role, cls):
         (7, 6): lambda: cls == CLASS_FLAG,
         (8, 1): lambda: cls in (CLASS_UINT, CLASS_INT, CLASS_BOOL),
         (8, 10): lambda: cls == CLASS_ENUM_MAP,
+        (15, 1): lambda: cls == CLASS_FIXED_BYTES,
         (13, 1): lambda: cls == CLASS_BYTES,
         (13, 15): lambda: cls == CLASS_ADDRESS,
         (13, 17): lambda: cls == CLASS_UINT,
