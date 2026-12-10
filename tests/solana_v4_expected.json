@@ -148,7 +148,7 @@
   "screens": [
    [
     "Meteora DBC",
-    "Create token Yuzucoin (YUZU) on Meteora DBC"
+    "Create a token on Meteora DBC"
    ],
    [
     "Meteora DBC",
@@ -171,8 +171,16 @@
     "Creates your token account for mint\nBiusgfDaBdgZcsCuACvLnK78avSGe1Nyw12U8gmCZwQ8"
    ],
    [
+    "Name",
+    "\"Yuzucoin\""
+   ],
+   [
+    "Symbol",
+    "\"YUZU\""
+   ],
+   [
     "URI",
-    "https://pinata02.quicknode-ipfs.com/ipfs/ipfs/QmWcH4HZhf8edQnVuBTyi9iNXnuFtSq9xeQpY3WYRqtofk"
+    "\"https://pinata02.quicknode-ipfs.com/ipfs/ipfs/QmWcH4HZhf8edQnVuBTyi9iNXnuFtSq9xeQpY3WYRqtofk\""
    ],
    [
     "Config",

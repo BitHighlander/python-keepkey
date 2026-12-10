@@ -52,6 +52,9 @@ SPECS = {
         accounts=[A(0, "Config"), A(1, "Fee claimer"), A(2, "Leftover to"),
                   A(3, "Quote mint")],
         intent="Create pool config"),
+    # Name, symbol and URI are the creator's own text: the firmware refuses a
+    # string inside the certified sentence and shows each quoted on its own
+    # labelled screen.
     "dbc_create_pool_spl": dict(
         _DBC, row=86, discriminator="8c55d7b06636684f",
         instructionName="Create pool",
@@ -59,7 +62,7 @@ SPECS = {
               arg(ARG_STRING, "URI")],
         accounts=[A(0, "Config"), A(2, "Creator"), A(3, "Base mint"),
                   A(4, "Quote mint")],
-        intent="Create token {0} ({1}) on Meteora DBC"),
+        intent="Create a token on Meteora DBC"),
     "dbc_create_pool_t22": dict(
         _DBC, row=86, discriminator="a976334e916edc9b",
         instructionName="Create pool",
@@ -67,7 +70,7 @@ SPECS = {
               arg(ARG_STRING, "URI")],
         accounts=[A(0, "Config"), A(2, "Creator"), A(3, "Base mint"),
                   A(4, "Quote mint")],
-        intent="Create token {0} ({1}) on Meteora DBC"),
+        intent="Create a token on Meteora DBC"),
     # Rows 87/88: swap2 = SwapParameters2 {amount_0 u64, amount_1 u64, swap_mode
     # u8}. Direction is not in the data, so the amounts stay raw (PARTIAL):
     # mode 0 exact in (amount_1 = minimum out), 1 partial fill, 2 exact out
