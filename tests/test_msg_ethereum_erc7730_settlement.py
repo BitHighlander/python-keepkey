@@ -755,14 +755,14 @@ class TestMsgEthereumErc7730Settlement(Erc7730Harness, common.KeepKeyTest):
         # amount of ETH". 0xEeee...EEeE is no contract.
         doc = self._with_offer(MAINNET[0], (2, EEEE, "7", "1"))
         self.assertEqual(self._settlement(doc), [_screen(
-            ["An NFT item names 0xEeee...EEeE, the native coin's placeholder: "
+            ["An NFT item names the native coin's placeholder address: "
              "it is not an NFT contract."],
             "NFT ID 7\n" + EEEE, "0.5534078319 ETH")])
         # Review r4: an ID of 2^64 or more adds no 2^64 line (the table
         # answers 0xEeee as ETH on chain 1, like any coin it lists).
         doc = self._with_offer(MAINNET[0], (2, EEEE, str(1 << 64), "1"))
         self.assertEqual(self._settlement(doc), [_screen(
-            ["An NFT item names 0xEeee...EEeE, the native coin's placeholder: "
+            ["An NFT item names the native coin's placeholder address: "
              "it is not an NFT contract."],
             "NFT ID %d\n%s" % (1 << 64, EEEE), "0.5534078319 ETH")])
 
