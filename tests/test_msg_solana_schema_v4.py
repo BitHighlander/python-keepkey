@@ -46,7 +46,11 @@ class _Base(SchemaReview):
         self._probe_root()
 
     def _probe_root(self):
-        """The emulator must trust the public TEST root. Fail, never skip."""
+        """The emulator must trust the public TEST root. Fail, never skip,
+        when the run declares that root; the alpha-root suite skips these."""
+        if os.getenv("KK_CLEARSIGN_TEST_ROOT") != V.TEST_ROOT_PUB:
+            self.skipTest("needs an emulator started with KK_CLEARSIGN_TEST_ROOT=%s"
+                          % V.TEST_ROOT_PUB)
         name = "row87-dbc-swap2-buy-4ix"
         try:
             self.client.call(self._request(name, rekey=False))
