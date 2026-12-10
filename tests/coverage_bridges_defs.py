@@ -287,6 +287,122 @@ def relay_router_multicall():
                  "format": "addressName", "params": {"recipient": True}}]}}}}
 
 
+# Round 2: the router's calls, each clear-signed as an embedded call (formatter
+# 13) against its own definition, nested at most ERC7730_EMBED_MAX_DEPTH deep.
+# A call with no definition is refused (fail closed, SRS R-1.4); the host then
+# resends without definitions and the device shows its NOT VERIFIED review.
+# Router v3.2 0x0729... and v3 0xb92f... share these entry points (sourcify
+# RelayRouter / RelayRouterV3); the ApprovalProxy pulls tokens first.
+RELAY_ROUTER_V3 = "0xb92fe925dc43a0ecde6c8b1a2709c170ec4fff4f"
+RELAY_APPROVAL_PROXY = "0x5567954cd026cebfe486062cb75848e0f1c12e58"
+RELAY_SOLVER = "0xf70da97812cb96acdf810712aa562db8dfa3dbef"  # an EOA
+KYBER_ROUTER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5"
+EEEE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"  # Kyber's native marker
+_CALL = "(address to,bool allowFailure,uint256 value,bytes data)[] calls"
+RELAY_MULTICALL_NESTED_SIG = ("multicall(%s,address refundTo,"
+                              "address nftRecipient,bytes metadata)" % _CALL)
+RELAY_TRANSFER_MULTICALL_SIG = (
+    "transferAndMulticall(address[] tokens,uint256[] amounts,%s,"
+    "address refundTo,address nftRecipient,bytes metadata)" % _CALL)
+RELAY_CLEANUP_NATIVE_SIG = ("cleanupNative(uint256 amount,address recipient,"
+                            "bytes metadata)")
+RELAY_CLEANUP_ERC20S_SIG = ("cleanupErc20s(address[] tokens,"
+                            "address[] recipients,uint256[] amounts,"
+                            "bytes metadata)")
+KYBER_SWAP_SIG = (
+    "swap((address callTarget,address approveTarget,bytes targetData,"
+    "(address srcToken,address dstToken,address[] srcReceivers,"
+    "uint256[] srcAmounts,address[] feeReceivers,uint256[] feeAmounts,"
+    "address dstReceiver,uint256 amount,uint256 minReturnAmount,"
+    "uint256 flags,bytes permit) desc,bytes clientData) execution)")
+_ROUTER_CALLS = {"path": "calls.[]", "label": "Router call", "fields": [
+    {"path": "allowFailure", "label": "Skipped if it fails",
+     "format": "raw"},
+    {"path": "data", "label": "Router runs", "format": "calldata",
+     "params": {"calleePath": "to", "amountPath": "value"}}]}
+_ROUTER_TAIL = [
+    {"path": "refundTo", "label": "Leftovers refunded to (0x0 = you)",
+     "format": "addressName"},
+    {"path": "nftRecipient", "label": "NFTs to (0x0 = you)",
+     "format": "addressName"},
+    {"path": "metadata", "label": "Relay request id", "format": "raw"}]
+
+
+def relay_router_nested():
+    return RELAY_MULTICALL_NESTED_SIG, {"display": {"formats": {
+        RELAY_MULTICALL_NESTED_SIG: {
+            "intent": "Relay router: run these calls",
+            "fields": [_ROUTER_CALLS] + _ROUTER_TAIL}}}}
+
+
+def relay_transfer_and_multicall():
+    return RELAY_TRANSFER_MULTICALL_SIG, {"display": {"formats": {
+        RELAY_TRANSFER_MULTICALL_SIG: {
+            "intent": "Relay: move tokens to the router, run its calls",
+            "fields": [
+                {"path": "tokens.[]", "label": "Token taken from you",
+                 "format": "addressName"},
+                {"path": "amounts.[]", "label": "Base units taken",
+                 "format": "raw"},
+                _ROUTER_CALLS] + _ROUTER_TAIL}}}}
+
+
+def relay_cleanup_native():
+    return RELAY_CLEANUP_NATIVE_SIG, {"display": {"formats": {
+        RELAY_CLEANUP_NATIVE_SIG: {
+            "intent": "Router pays out native coin",
+            "fields": [
+                {"path": "amount", "label": "Pays (0 = all it holds)",
+                 "format": "amount"},
+                {"path": "recipient", "label": "To (0x0 = the caller)",
+                 "format": "addressName", "params": {"recipient": True}},
+                {"path": "metadata", "label": "Relay request id",
+                 "format": "raw"}]}}}}
+
+
+def relay_cleanup_erc20s():
+    return RELAY_CLEANUP_ERC20S_SIG, {"display": {"formats": {
+        RELAY_CLEANUP_ERC20S_SIG: {
+            "intent": "Router pays out tokens",
+            "fields": [
+                {"path": "tokens.[]", "label": "Token", "format": "addressName"},
+                {"path": "recipients.[]", "label": "Paid to",
+                 "format": "addressName", "params": {"recipient": True}},
+                {"path": "amounts.[]",
+                 "label": "Base units (0 = all it holds)", "format": "raw"},
+                {"path": "metadata", "label": "Relay request id",
+                 "format": "raw"}]}}}}
+
+
+def kyber_swap():
+    """KyberSwap MetaAggregationRouterV2.swap. The route (targetData) is not
+    shown: the router reverts unless dstReceiver gains at least
+    minReturnAmount of dstToken, and it can spend only `amount` of srcToken.
+    Fees, if any, are listed."""
+    d = "execution.desc."
+    return KYBER_SWAP_SIG, {"display": {"formats": {KYBER_SWAP_SIG: {
+        "intent": "KyberSwap swap",
+        "fields": [
+            {"path": "@.value", "label": "Native sent", "format": "amount"},
+            {"path": d + "amount", "label": "Sells", "format": "tokenAmount",
+             "params": {"tokenPath": d + "srcToken",
+                        "nativeCurrencyAddress": [NATIVE, EEEE]}},
+            {"path": d + "minReturnAmount", "label": "Receives at least",
+             "format": "tokenAmount",
+             "params": {"tokenPath": d + "dstToken",
+                        "nativeCurrencyAddress": [NATIVE, EEEE]}},
+            {"path": d + "dstReceiver", "label": "Output to (0x0 = caller)",
+             "format": "addressName", "params": {"recipient": True}},
+            {"path": d + "feeReceivers.[]", "label": "Fee receiver",
+             "format": "addressName"},
+            {"path": d + "feeAmounts.[]", "label": "Fee, base units",
+             "format": "raw"},
+            {"path": d + "flags", "label": "Kyber flags (raw)",
+             "format": "raw"},
+            {"path": "execution.callTarget", "label": "Route executor",
+             "format": "addressName"}]}}}}
+
+
 # ----------------------------------------------------- synthetic calldata
 def _is_dynamic(node):
     from keepkeylib import erc7730_compiler as C
