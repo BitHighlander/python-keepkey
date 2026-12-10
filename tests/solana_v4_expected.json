@@ -590,5 +590,226 @@
     "H2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
    ]
   ]
+ },
+ "row91-92-enable-private-balance": {
+  "signer_offset": 68,
+  "screens": [
+   [
+    "Token-2022",
+    "Make room on a token account for private balance"
+   ],
+   [
+    "ZK ElGamal proof",
+    "Check your private-balance key proof (no funds move)"
+   ],
+   [
+    "Token-2022",
+    "Enable private balance on a token account"
+   ],
+   [
+    "New account",
+    "38VBdxgitp117E5pqbpFofiWWunUzCr6bGxHvuAiKJXY"
+   ],
+   [
+    "Funded by",
+    "H2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
+   ],
+   [
+    "Funding",
+    "0.000980440 SOL"
+   ],
+   [
+    "Owned by program",
+    "ZkE1Gama1Proof11111111111111111111111111111"
+   ],
+   [
+    "Limits",
+    "Network fee up to 0.000015000 SOL\npaid by\nH2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
+   ],
+   [
+    "Token account",
+    "HQSDZQgFTQkQBTE9DZ68TnXqGSVJgQ9dbYZjnCdko2bh"
+   ],
+   [
+    "Rent payer",
+    "H2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
+   ],
+   [
+    "Owner",
+    "{SIGNER}"
+   ],
+   [
+    "Proof",
+    "96 bytes, not decoded"
+   ],
+   [
+    "Context state",
+    "38VBdxgitp117E5pqbpFofiWWunUzCr6bGxHvuAiKJXY"
+   ],
+   [
+    "Authority",
+    "H2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
+   ],
+   [
+    "Max credits",
+    "65536"
+   ],
+   [
+    "Proof offset",
+    "0"
+   ],
+   [
+    "Token account",
+    "HQSDZQgFTQkQBTE9DZ68TnXqGSVJgQ9dbYZjnCdko2bh"
+   ],
+   [
+    "Mint",
+    "7Qix6Wn2sNY5gaBN7XW6jSfoGYvwFi6UXrhAnSouujV7"
+   ],
+   [
+    "Proof source",
+    "38VBdxgitp117E5pqbpFofiWWunUzCr6bGxHvuAiKJXY"
+   ],
+   [
+    "Authority",
+    "{SIGNER}"
+   ]
+  ]
+ },
+ "row93-apply-pending-balance": {
+  "signer_offset": 36,
+  "screens": [
+   [
+    "Token-2022",
+    "Make pending private balance spendable"
+   ],
+   [
+    "Limits",
+    "Network fee up to 0.000010000 SOL\npaid by\nH2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
+   ],
+   [
+    "Credit counter",
+    "1"
+   ],
+   [
+    "Token account",
+    "HQSDZQgFTQkQBTE9DZ68TnXqGSVJgQ9dbYZjnCdko2bh"
+   ],
+   [
+    "Authority",
+    "{SIGNER}"
+   ]
+  ]
+ },
+ "row94-deposit-to-private": {
+  "signer_offset": 36,
+  "screens": [
+   [
+    "Token-2022",
+    "Move 200000 base units from public to private balance"
+   ],
+   [
+    "Limits",
+    "You spend\n200000 base units\nof mint 7Qix6Wn2sNY5gaBN7XW6jSfoGYvwFi6UXrhAnSouujV7"
+   ],
+   [
+    "Limits",
+    "Network fee up to 0.000010000 SOL\npaid by\nH2VDe3w855SmLwUa8JD93MJdXVX9dtZoQEowdhsRN9z6"
+   ],
+   [
+    "Decimals",
+    "2"
+   ],
+   [
+    "Token account",
+    "HQSDZQgFTQkQBTE9DZ68TnXqGSVJgQ9dbYZjnCdko2bh"
+   ],
+   [
+    "Mint",
+    "7Qix6Wn2sNY5gaBN7XW6jSfoGYvwFi6UXrhAnSouujV7"
+   ],
+   [
+    "Authority",
+    "{SIGNER}"
+   ]
+  ]
+ },
+ "row26-lifi-relay-native": {
+  "signer_offset": 5,
+  "screens": [
+   [
+    "LI.FI",
+    "Log a LI.FI tracking id"
+   ],
+   [
+    "Relay",
+    "Deposit 0.018952500 SOL to Relay for a cross-chain order"
+   ],
+   [
+    "Limits",
+    "You spend\n0.018952500 SOL"
+   ],
+   [
+    "Limits",
+    "Also sends 0.000047500 SOL to\n34FKjAdVcTax2DHqV2XnbXa9J3zmyKcFuFKWbcmgxjgm"
+   ],
+   [
+    "Limits",
+    "Network fee up to 0.000505000 SOL"
+   ],
+   [
+    "LI.FI tx id",
+    "55486157287434844"
+   ],
+   [
+    "Sender",
+    "{SIGNER}"
+   ],
+   [
+    "Depositor",
+    "{SIGNER}"
+   ]
+  ]
+ },
+ "row26-lifi-relay-native-two-fees": {
+  "signer_offset": 5,
+  "screens": [
+   [
+    "LI.FI",
+    "Log a LI.FI tracking id"
+   ],
+   [
+    "Relay",
+    "Deposit 0.004942500 SOL to Relay for a cross-chain order"
+   ],
+   [
+    "Limits",
+    "You spend\n0.004942500 SOL"
+   ],
+   [
+    "Limits",
+    "Also sends 0.000012500 SOL to\n34FKjAdVcTax2DHqV2XnbXa9J3zmyKcFuFKWbcmgxjgm"
+   ],
+   [
+    "Limits",
+    "Also sends 0.000045000 SOL to\n5wBpoiJDC487ENLE6ogmQ8g7qmX94wEV7ZugrbPadNsP"
+   ],
+   [
+    "Limits",
+    "Network fee up to 0.000330000 SOL"
+   ],
+   [
+    "LI.FI tx id",
+    "10195449099654550"
+   ],
+   [
+    "Sender",
+    "{SIGNER}"
+   ],
+   [
+    "Depositor",
+    "{SIGNER}"
+   ]
+  ]
  }
 }

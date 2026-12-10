@@ -15,9 +15,9 @@ UNMEASURED (not checked against a real transaction yet).
 """
 
 from solana_schema_v4 import (
-    ARG_I8, ARG_OPAQUE_FIXED, ARG_OPAQUE_TAIL, ARG_STRING, ARG_TOKEN_AMOUNT,
-    ARG_U16, ARG_U64, ARG_U8, ROLE_RECEIVE_EXACT, ROLE_RECEIVE_MIN,
-    ROLE_SPEND_EXACT, ROLE_SPEND_MAX)
+    ARG_I8, ARG_LAMPORTS, ARG_OPAQUE32, ARG_OPAQUE_FIXED, ARG_OPAQUE_TAIL,
+    ARG_STRING, ARG_TOKEN_AMOUNT, ARG_U16, ARG_U64, ARG_U8, ROLE_RECEIVE_EXACT,
+    ROLE_RECEIVE_MIN, ROLE_SPEND_EXACT, ROLE_SPEND_MAX)
 
 DBC = "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN"
 CPMM = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
@@ -26,6 +26,8 @@ ZK_PROOF = "ZkE1Gama1Proof11111111111111111111111111111"
 RECORD = "recr1L3PCGKLbckBqMNcJhuuyU1zgo8nBhfLVsJNwr5"
 PAPERACID = "F4nzhG7BwcRgqc4ZrGc1sEREcQWQpwR3CNBsV5GEkbB1"
 USDPR_MINT = "F2wxssLqsvoEDPk9RG7gds2UQn8jbjLHAZwe9vySxrBn"
+LIFI_TX_ID = "3i5JeuZuUxeKtVysUnwQNGerJP2bSMX9fTFfS4Nxe3Br"
+RELAY_DEPOSITORY = "99vQwtBwYtrqqD9YSXbdum3KBdxPAVxYTaQ3cfnJSrN2"
 
 
 def A(index, label):
@@ -116,12 +118,16 @@ SPECS = {
     # Rows 91-94, 96 (READ: spl-token-2022 confidential-transfer instruction
     # layouts; UNMEASURED on mainnet: the ZK ElGamal proof program has no
     # mainnet transactions, so only the Transfer layout is captured, on devnet).
+    # MEASURED on devnet 4JdhnLPd (row 91/92 case): account 2 is the proof
+    # source (a context-state account, or the instructions sysvar when the
+    # proof sits in the same transaction).
     "t22_conf_configure": dict(
         programId=TOKEN_2022, programName="Token-2022", row=91,
         discriminator="1b02", instructionName="Enable private bal",
         args=[arg(ARG_OPAQUE_FIXED, "Zero balance", width=36),
               arg(ARG_U64, "Max credits"), arg(ARG_I8, "Proof offset")],
-        accounts=[A(0, "Token account"), A(1, "Mint"), A(3, "Authority")],
+        accounts=[A(0, "Token account"), A(1, "Mint"), A(2, "Proof source"),
+                  A(3, "Authority")],
         intent="Enable private balance on a token account"),
     "t22_realloc_conf": dict(
         programId=TOKEN_2022, programName="Token-2022", row=92,
@@ -179,6 +185,14 @@ SPECS = {
         accounts=[A(0, "Proof record"), A(1, "Context state"),
                   A(2, "Authority")],
         intent="Check a private-balance range proof (no funds move)"),
+    # Row 91 (MEASURED on devnet 4JdhnLPd): VerifyPubkeyValidity, 1 + 96
+    # bytes (ElGamal pubkey + proof), stored in a new context-state account.
+    "zk_verify_pubkey": dict(
+        programId=ZK_PROOF, programName="ZK ElGamal proof", row=91,
+        discriminator="04", instructionName="Verify pubkey",
+        args=[arg(ARG_OPAQUE_TAIL, "Proof")],
+        accounts=[A(0, "Context state"), A(1, "Authority")],
+        intent="Check your private-balance key proof (no funds move)"),
     "zk_verify_validity": dict(
         programId=ZK_PROOF, programName="ZK ElGamal proof", row=97,
         discriminator="0c", instructionName="Verify validity",
@@ -206,6 +220,23 @@ SPECS = {
                   A(2, "Rent goes to")],
         intent="Close record; rent refunded"),
 }
+
+# Row 26: LI.FI Solana-origin through Relay (MEASURED on mainnet: LI.FI's
+# program 3i5Je... logs "LI.FI TX: 0x..." and takes only read-only accounts;
+# Relay deposit_native layout from Relay's on-chain Anchor IDL). The depository
+# and vault come from a lookup table, so they are not named; the destination
+# chain and recipient sit behind the 32-byte order id (PARTIAL ceiling).
+SPECS["lifi_tx_id"] = dict(
+    programId=LIFI_TX_ID, programName="LI.FI", row=26, discriminator="00",
+    instructionName="Tracking id", args=[arg(ARG_U64, "LI.FI tx id")],
+    accounts=[], intent="Log a LI.FI tracking id")
+SPECS["relay_deposit_native"] = dict(
+    programId=RELAY_DEPOSITORY, programName="Relay", row=26,
+    discriminator="0d9e0ddf5fd51c06", instructionName="Deposit SOL",
+    args=[arg(ARG_LAMPORTS, "Amount", role=ROLE_SPEND_EXACT),
+          arg(ARG_OPAQUE32, "Order id")],
+    accounts=[A(1, "Sender"), A(2, "Depositor")],
+    intent="Deposit {0} to Relay for a cross-chain order")
 
 # Row 101 (existing signed v3 definition; the deposit tx replay below uses the
 # same layout: disc f223c68952e1f2b6 + u8 coin + u64 raw units).
@@ -282,4 +313,17 @@ CASES = [
      ["zk_verify_equality"], []),
     ("row97-stage-validity-proof", "devnet_5uTzUkQg", 1,
      ["zk_verify_validity"], []),
+    # Round 2: real devnet txs of the same confidential mint (rows 91-94).
+    ("row91-92-enable-private-balance", "devnet_4JdhnLPd", 2,
+     ["t22_realloc_conf", "zk_verify_pubkey", "t22_conf_configure"], []),
+    ("row93-apply-pending-balance", "devnet_5QDiM6BX", 1,
+     ["t22_conf_apply"], []),
+    ("row94-deposit-to-private", "devnet_4ScQHRqM", 1,
+     ["t22_conf_deposit"], []),
+    # Row 26: real mainnet LI.FI SOL-origin txs over Relay, one lookup table
+    # left unresolved (the depository and vault).
+    ("row26-lifi-relay-native", "lifi_relay_native_2mLFWZaR", 0,
+     ["lifi_tx_id", "relay_deposit_native"], []),
+    ("row26-lifi-relay-native-two-fees", "lifi_relay_native_iHtePkBE", 0,
+     ["lifi_tx_id", "relay_deposit_native"], []),
 ]
