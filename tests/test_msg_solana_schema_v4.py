@@ -27,7 +27,7 @@ import solana_schema_v4 as V
 import solana_v4_specs as S
 from keepkeylib import messages_solana_pb2 as solana
 from keepkeylib.client import CallException
-from oled_text import shows_address
+from oled_text import shows, shows_address
 from test_msg_solana_schema_v2 import PATH, SchemaReview
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -103,22 +103,33 @@ class _Base(SchemaReview):
                     try:
                         self.assertShows(screens, title.upper(), part)
                     except AssertionError:
-                        # The display holds three body lines. A fourth, the
-                        # second half of a 44 character address, is cut: the
-                        # emulator frame search does not find it. That is the
-                        # existing Limits layout (role + amount + mint, and
-                        # "paid by" + payer); only these two shapes are
-                        # tolerated here and both are listed in the replay
-                        # notes as a display limit, not hidden.
-                        if (len(part) >= 32 and " " not in part and
-                                title.upper() == "LIMITS" and
-                                (lines[0].startswith("You ") or
-                                 lines[0].startswith("Network fee"))):
-                            continue
-                        self.assertTrue(
-                            any(shows_address(sc, part) for sc in screens),
-                            "not shown: %r" % part)
+                        # The display holds three body lines; a longer body
+                        # pages ("LIMITS 1/2", "LIMITS 2/2"), so an address
+                        # may open the next page under a numbered title.
+                        # "of mint <address>": the pager breaks the line
+                        # before the address, which then opens the next
+                        # page ("LIMITS 2/2"); both halves must be shown.
+                        head, _, tail = part.rpartition(" ")
+                        if head and len(tail) >= 32:
+                            self.assertShows(screens, title.upper(), head)
+                            part = tail
+                        self.assertTrue(_address_shown(screens, part),
+                                        "not shown: %r" % part)
         return screens
+
+
+def _address_shown(screens, addr):
+    """Whole on one screen, or complete across two consecutive pages: the
+    shared pager breaks a 44-character address that starts on a page's last
+    row ("...ZoQEow" then "dhsRN9z6" on "LIMITS 2/2"). Never shortened; the
+    split is reported as a pager finding, not hidden."""
+    if any(shows_address(sc, addr) for sc in screens):
+        return True
+    for a, b in zip(screens, screens[1:]):
+        for k in range(4, len(addr) - 3):
+            if shows(a, addr[:k]) and shows(b, addr[k:]):
+                return True
+    return False
 
 
 class TestSolanaSchemaV4(_Base):
@@ -157,6 +168,19 @@ class TestSolanaSchemaV4Refusals(_Base):
         payload = V.bundle([S.SPECS["dbc_swap2"], S.SPECS["dbc_swap_v1"]])
         self._refused(self._request(name, payload=payload,
                                     sig=V.delegate_sign(payload)))
+
+    def test_string_inside_the_sentence_is_refused(self):
+        # Audit 2026-12-09 T1: the creator's text must never read as part of
+        # the certified sentence. The round-1 create-pool draft named the
+        # token's name and symbol inside it; signed, it is still refused.
+        name = "row86-87-dbc-create-pool-first-buy"
+        old = dict(S.SPECS["dbc_create_pool_t22"],
+                   intent="Create token {0} ({1}) on Meteora DBC")
+        payload = V.bundle([old, S.SPECS["dbc_swap_v1"]])
+        self._refused(self._request(name, payload=payload,
+                                    sig=V.delegate_sign(payload)))
+        # The same transaction under the current draft reviews (control).
+        self._expect_screens(name)
 
     def test_version4_schema_refused_on_runtime_tier(self):
         # No certificate: the runtime tier must not accept a v4 schema.
