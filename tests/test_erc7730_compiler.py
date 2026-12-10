@@ -509,7 +509,10 @@ def _registry_target():
     if profile == "release":
         return DEVICE_CAPABILITIES, 1297
     if profile == "embedded-scalar":
-        return EXTENDED_CAPABILITIES, 1305
+        # 1305, and Uniswap's V3 Router02 exactInput / exactOutput, whose
+        # tokenPath "params.path.[0:20]" / "[-20:]" the alpha device reads as
+        # an end of the packed path (a bytes token; V3_PATH_LAST for the last).
+        return EXTENDED_CAPABILITIES, 1307
     raise ValueError("unknown ERC-7730 registry target: " + profile)
 
 
@@ -1104,3 +1107,46 @@ def _abi_offset(program):
             return offset + 5
         offset += 5 + length
     raise AssertionError("no ABI section")
+
+
+V3_EXACT_INPUT = ("exactInput((bytes path,address recipient,uint256 deadline,"
+                  "uint256 amountIn,uint256 amountOutMinimum) params)")
+
+
+def _v3_path_descriptor(fields):
+    return {"display": {"formats": {V3_EXACT_INPUT: {
+        "intent": "Swap", "fields": fields}}}}
+
+
+def test_alpha_v3_path_formatter_and_path_end_tokens():
+    """uniswapV3Path (kind 16) shows a packed path; a tokenAmount sliced from
+    its first or last 20 bytes names that end as its token (a bytes token is
+    the first; formatter flag V3_PATH_LAST 128 the last, alpha (EXTENDED))."""
+    descriptor = _v3_path_descriptor([
+        {"path": "params.path", "label": "Path", "format": "uniswapV3Path"},
+        {"path": "params.amountIn", "label": "Spend", "format": "tokenAmount",
+         "params": {"tokenPath": "params.path.[0:20]"}},
+        {"path": "params.amountOutMinimum", "label": "Receive at least",
+         "format": "tokenAmount",
+         "params": {"tokenPath": "params.path.[-20:]"}}])
+    contract = "0xe592427a0aece92de3edee1f18e0157c05861564"
+    program = compile_calldata(descriptor, V3_EXACT_INPUT, 1, contract,
+                               capabilities=EXTENDED_CAPABILITIES)
+    assert device_refusal(program, EXTENDED_CAPABILITIES) is None
+    # The release mirror runs kind 16 but not the path-end flags.
+    assert device_refusal(program) == "formatter kind 3 flags are not executed"
+    if os.environ.get("ERC7730_FIRMWARE_VALIDATOR"):
+        assert _firmware_accepts(program)
+    # A slice of anything but a bytes path stays a slice step (not executed).
+    other = _v3_path_descriptor([
+        {"path": "params.amountIn", "label": "Spend", "format": "tokenAmount",
+         "params": {"tokenPath": "params.recipient.[0:20]"}}])
+    with pytest.raises(DeviceCannotExecute):
+        compile_calldata(other, V3_EXACT_INPUT, 1, contract,
+                         capabilities=EXTENDED_CAPABILITIES)
+    # uniswapV3Path takes bytes only.
+    wrong = _v3_path_descriptor([
+        {"path": "params.recipient", "label": "Path", "format": "uniswapV3Path"}])
+    with pytest.raises(DeviceCannotExecute):
+        compile_calldata(wrong, V3_EXACT_INPUT, 1, contract,
+                         capabilities=EXTENDED_CAPABILITIES)

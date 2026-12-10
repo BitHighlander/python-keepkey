@@ -378,7 +378,8 @@ class CalldataCompiler(object):
                    "unit": 7, "enum": 8, "chainId": 9,
                    "addressName": 10, "tokenTicker": 11,
                    "interoperableAddress": 12, "calldata": 13,
-                   "encrypted": 14, "solanaAddress": 15}
+                   "encrypted": 14, "solanaAddress": 15,
+                   "uniswapV3Path": 16}
 
     def __init__(self, descriptor, signature, chain_id, address,
                  provider_id=1, issuance_epoch=0, revocation_epoch=0,
@@ -683,12 +684,33 @@ class CalldataCompiler(object):
             kind = self.FORMAT_KIND[field.get("format", "raw")]
             arguments = [(1, 1, value_path)]
             params = field.get("params", {})
+            v3_path_flag = 0
+            v3_path = False
             if kind == 3:
                 token = params.get("tokenPath")
                 if token is None:
                     token = params.get("token")
                 token = descriptor_value(token)
-                if isinstance(token, str) and token.startswith("0x"):
+                # KeepKey alpha: a token sliced from a packed V3 path
+                # ("path.[0:20]" or "path.[-20:]", as Uniswap's descriptors
+                # write it) is the path's first or last token; the device
+                # reads the path and takes that end (a bytes token is the
+                # first; V3_PATH_LAST the last).
+                for suffix, end_flag in ((".[0:20]", 0),
+                                         (".[-20:]", FORMATTER_FLAG_V3_PATH_LAST)):
+                    if isinstance(token, str) and token.endswith(suffix):
+                        base = _resolve_path(root, token[:-len(suffix)])
+                        if (self.definition_kind != 1 or
+                                _path_node(root, base).kind != 6):
+                            break  # another slice: compiled as a slice step
+                        arguments.append((2, 1, intern_path(base)))
+                        v3_path_flag = end_flag
+                        v3_path = True
+                        token = None
+                        break
+                if v3_path:
+                    pass
+                elif isinstance(token, str) and token.startswith("0x"):
                     raw = _hex_address(token)
                     literals.append((5, raw))
                     literal_path = intern_path((("literal", len(literals) - 1),))
@@ -815,7 +837,7 @@ class CalldataCompiler(object):
             # an addressName says when the address is not the signer;
             # "equalsTxValue" on an amount refuses a call whose native value
             # differs from it.
-            flags = 0
+            flags = v3_path_flag
             if params.get("recipient"):
                 if kind != 10:
                     raise ValueError("recipient applies to addressName")
@@ -1044,6 +1066,9 @@ SETTLEMENT = 2
 # Formatter entry byte 1 (ERC7730_FORMATTER_FLAG_*, firmware 7.17).
 FORMATTER_FLAG_RECIPIENT = 1
 FORMATTER_FLAG_TX_VALUE = 2
+# KeepKey alpha: a tokenAmount whose token is the first or last token of a
+# packed Uniswap V3 path (bytes) in the calldata.
+FORMATTER_FLAG_V3_PATH_LAST = 128   # a bytes token is the first end; this the last
 # "settlement" roles, one per field: the type, identifier, amount or
 # recipient of an item of the order. An item without a recipient is given
 # away, and is read like a payment (the device nets one against the other).
@@ -1082,6 +1107,7 @@ DEVICE_CAPABILITIES = {
         13: ({1: _PATH, 15: _PATH, 17: _PATH, 18: _PATH},        # calldata
              frozenset((1, 15))),
         15: ({1: _PATH}, frozenset((1,))),                       # solanaAddress
+        16: ({1: _PATH}, frozenset((1,))),                       # uniswapV3Path
     },
     "path_sources": frozenset((1, 2, 3)),
     # @.from, @.to and @.value for calldata definitions
@@ -1115,7 +1141,8 @@ DEVICE_CAPABILITIES = {
 # and settlement roles. Select this target explicitly for those devices.
 EXTENDED_CAPABILITIES = dict(
     DEVICE_CAPABILITIES,
-    formatter_flags={10: FORMATTER_FLAG_RECIPIENT, 2: FORMATTER_FLAG_TX_VALUE},
+    formatter_flags={10: FORMATTER_FLAG_RECIPIENT, 2: FORMATTER_FLAG_TX_VALUE,
+                     3: FORMATTER_FLAG_V3_PATH_LAST},
     settlement=True, embedded_scalar_arguments=True, safe_typed_calls=True,
     typed_iteration=True, abi_blob=True,
 )
@@ -1141,7 +1168,7 @@ def _value_allowed(kind, role, cls):
         (6, 1): lambda: cls == CLASS_UINT,
         (3, 1): lambda: cls == CLASS_UINT,
         (3, 7): lambda: cls in unsigned,
-        (3, 2): lambda: cls == CLASS_ADDRESS,
+        (3, 2): lambda: cls in (CLASS_ADDRESS, CLASS_BYTES),
         (3, 8): lambda: cls in (CLASS_STRING, CLASS_DATE_ENCODING),
         (3, 22): lambda: cls == CLASS_ALIAS_SET,
         (4, 1): lambda: cls == CLASS_UINT,
@@ -1155,6 +1182,7 @@ def _value_allowed(kind, role, cls):
         (8, 1): lambda: cls in (CLASS_UINT, CLASS_INT, CLASS_BOOL),
         (8, 10): lambda: cls == CLASS_ENUM_MAP,
         (15, 1): lambda: cls == CLASS_FIXED_BYTES,
+        (16, 1): lambda: cls == CLASS_BYTES,
         (13, 1): lambda: cls == CLASS_BYTES,
         (13, 15): lambda: cls == CLASS_ADDRESS,
         (13, 17): lambda: cls == CLASS_UINT,
@@ -1373,6 +1401,8 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
             return "a settlement role needs the header flag, one per field"
         if flags & FORMATTER_FLAG_TX_VALUE and not calldata:
             return "a value check applies to calldata"
+        if flags & FORMATTER_FLAG_V3_PATH_LAST and not calldata:
+            return "a V3 path token is one end of a calldata path"
         roles, required = capabilities["formatters"][kind]
         seen = set()
         for _ in range(argc):
@@ -1393,6 +1423,9 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
             if not _value_allowed(kind, role, cls):
                 return ("formatter kind %d argument role %d has the wrong "
                         "type" % (kind, role))
+            if kind == 3 and role == 2 and (
+                    not calldata if cls == CLASS_BYTES else flags & FORMATTER_FLAG_V3_PATH_LAST):
+                return "a tokenAmount token is a bytes path only as a V3 path end"
             if source == 3 and role in (5, 8) and index not in short_strings:
                 return "signer text is longer than the device shows"
             if kind == 7 and role == 4 and index not in decimals_literals:
