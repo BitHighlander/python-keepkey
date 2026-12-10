@@ -1032,3 +1032,75 @@ def test_717_constraint_flags_are_formatter_byte_1():
                 {"path": "a", "label": "A", "format": "amount",
                  "params": {"equalsTxValue": True}}]}}}}, typed,
             address=address)
+
+
+TWAP_SIGNATURE = (
+    "createWithContext((address handler,bytes32 salt,"
+    "blob(address sellToken,address buyToken,uint256 partSellAmount) staticInput) params,"
+    "address factory,bytes data,bool dispatch)")
+TWAP_DESCRIPTOR = {"display": {"formats": {TWAP_SIGNATURE: {
+    "intent": "Create CoW TWAP order", "fields": [
+        {"path": "params.handler", "label": "Order type", "format": "addressName"},
+        {"path": "params.staticInput.buyToken", "label": "Buy token", "format": "addressName"},
+        {"path": "params.staticInput.partSellAmount", "label": "Sell per part",
+         "format": "tokenAmount", "params": {"tokenPath": "params.staticInput.sellToken"}}]}}}}
+COMPOSABLE_COW = bytes.fromhex("fdaFc9d1902f4e0b84f65F49f244b32b31013b74")
+
+
+def test_a_bytes_blob_is_plain_bytes_in_the_selector_and_a_tuple_in_paths():
+    # createWithContext((address,bytes32,bytes),address,bytes,bool)
+    program = compile_calldata(TWAP_DESCRIPTOR, TWAP_SIGNATURE, 1, COMPOSABLE_COW,
+                               capabilities=EXTENDED_CAPABILITIES)
+    assert program[38:42] == bytes.fromhex("0d0d9800")
+    assert keccak256(b"createWithContext((address,bytes32,bytes),address,bytes,bool)")[:4] \
+        == program[38:42]
+    assert device_refusal(program, EXTENDED_CAPABILITIES) is None
+
+
+def test_a_bytes_blob_needs_the_target_capability():
+    with pytest.raises(DeviceCannotExecute, match="bytes-as-ABI blob"):
+        compile_calldata(TWAP_DESCRIPTOR, TWAP_SIGNATURE, 1, COMPOSABLE_COW)
+
+
+def test_a_bytes_blob_holds_only_leaf_words():
+    for members in ("(address a,bytes b)", "(address[] a)", "((address a) b)", "()"):
+        with pytest.raises(ValueError):
+            parse_function_signature("f(blob%s x)" % members)
+    with pytest.raises(ValueError):
+        parse_function_signature("f(blob(uint256 a)[] x)")
+
+
+def test_a_bytes_blob_is_decided_by_the_firmware_verifier():
+    program = compile_calldata(TWAP_DESCRIPTOR, TWAP_SIGNATURE, 1, COMPOSABLE_COW,
+                               capabilities=EXTENDED_CAPABILITIES)
+    if os.environ.get("ERC7730_FIRMWARE_VALIDATOR"):
+        assert _firmware_accepts(program)
+        # The same program with the blob's tuple holding a dynamic member, or
+        # with two children, is not a program the device accepts.
+        abi = _abi_offset(program)
+        nodes = struct.unpack(">H", program[abi:abi + 2])[0]
+        kinds = [program[abi + 2 + 9 * i] for i in range(nodes)]
+        blob = kinds.index(10)
+        tuple_index = struct.unpack(">H", program[abi + 2 + 9 * blob + 3:abi + 2 + 9 * blob + 5])[0]
+        first = struct.unpack(">H", program[abi + 2 + 9 * tuple_index + 3:abi + 2 + 9 * tuple_index + 5])[0]
+        dynamic = bytearray(program)
+        dynamic[abi + 2 + 9 * first] = 6          # a bytes member
+        assert not _firmware_accepts(bytes(dynamic))
+        two = bytearray(program)
+        two[abi + 2 + 9 * blob + 5:abi + 2 + 9 * blob + 7] = (2).to_bytes(2, "big")
+        assert not _firmware_accepts(bytes(two))
+        # Its child must be a tuple.
+        not_tuple = bytearray(program)
+        not_tuple[abi + 2 + 9 * tuple_index] = 3
+        assert not _firmware_accepts(bytes(not_tuple))
+
+
+def _abi_offset(program):
+    offset = HEADER_SIZE
+    for _ in range(program[178]):
+        kind = program[offset]
+        length = struct.unpack(">I", program[offset + 1:offset + 5])[0]
+        if kind == 2:
+            return offset + 5
+        offset += 5 + length
+    raise AssertionError("no ABI section")

@@ -156,7 +156,17 @@ class _SignatureParser(object):
             node = AbiType(8, children=children)
         else:
             token = self._name()
-            if token.startswith("uint"):
+            if token == "blob":
+                # blob(<members>): `bytes` whose payload is abi.encode of the
+                # members, all of them leaf words (a TWAP's staticInput). On
+                # the wire and in a selector it is plain `bytes`.
+                members = self.type()
+                if members.kind != 8 or not members.children or any(
+                        child.kind > 5 for child in members.children):
+                    raise ValueError(
+                        "a blob holds a tuple of leaf (non-dynamic) members")
+                node = AbiType(10, children=[members])
+            elif token.startswith("uint"):
                 bits = int(token[4:] or "256")
                 if bits < 8 or bits > 256 or bits % 8:
                     raise ValueError("invalid uint width")
@@ -231,6 +241,8 @@ def _canonical_type(node):
         value = names[node.kind] % node.size
     elif node.kind in names:
         value = names[node.kind]
+    elif node.kind == 10:
+        value = "bytes"
     elif node.kind == 9:
         suffix = "" if node.array_length == ABSENT else str(node.array_length)
         value = _canonical_type(node.children[0]) + "[" + suffix + "]"
@@ -297,6 +309,10 @@ def _resolve_path(root, expression):
             steps.append((1, index))
             node = node.children[0]
             continue
+        if node.kind == 10:
+            # A blob's members follow one tuple step into its payload.
+            steps.append((1, 0))
+            node = node.children[0]
         if node.kind != 8:
             raise ValueError("field applied to non-tuple")
         matches = [i for i, child in enumerate(node.children)
@@ -320,7 +336,7 @@ def _path_node(root, steps):
     node = root
     for step in steps:
         if step[0] == 1:
-            if node.kind == 8:
+            if node.kind in (8, 10):
                 node = node.children[step[1]]
             elif node.kind == 9:
                 node = node.children[0]
@@ -1090,6 +1106,8 @@ DEVICE_CAPABILITIES = {
     "embedded_scalar_arguments": False,
     "safe_typed_calls": False,
     "typed_iteration": False,
+    # ABI node kind 10: bytes holding the ABI words of a tuple of leaves
+    "abi_blob": False,
 }
 
 # Later interpreters also review canonical SafeTx calls, typed array elements
@@ -1098,7 +1116,7 @@ EXTENDED_CAPABILITIES = dict(
     DEVICE_CAPABILITIES,
     formatter_flags={10: FORMATTER_FLAG_RECIPIENT, 2: FORMATTER_FLAG_TX_VALUE},
     settlement=True, embedded_scalar_arguments=True, safe_typed_calls=True,
-    typed_iteration=True,
+    typed_iteration=True, abi_blob=True,
 )
 # The verifier's table limits (erc7730_catalog.c).
 TABLE_LIMITS = {1: 96, 2: 64, 3: 64, 4: 64, 5: 32, 6: 64, 7: 64, 8: 64}
@@ -1171,7 +1189,7 @@ def _abi_walk(nodes, steps):
         if node >= len(nodes):
             return "path leaves the ABI", 0, None
         kind, _, first, count, length = nodes[node]
-        if kind == 8 and opcode == 1 and count and 0 <= index < count:
+        if kind in (8, 10) and opcode == 1 and count and 0 <= index < count:
             node = first + index
         elif kind == 9 and opcode in (1, 2):
             if opcode == 2:
@@ -1219,6 +1237,8 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
     for kind, _, _, _, length in nodes:
         if kind == 9 and (length == 0 or (length > 64 and length != 0xffff)):
             return "an ABI array exceeds the device limit"
+        if kind == 10 and not capabilities.get("abi_blob"):
+            return "a bytes-as-ABI blob is not executed"
 
     string_table = sections.get(1, b"\0\0")
     date_strings = set()
