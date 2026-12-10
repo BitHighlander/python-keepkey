@@ -685,6 +685,7 @@ class CalldataCompiler(object):
             arguments = [(1, 1, value_path)]
             params = field.get("params", {})
             v3_path_flag = 0
+            v3_path = False
             if kind == 3:
                 token = params.get("tokenPath")
                 if token is None:
@@ -693,8 +694,9 @@ class CalldataCompiler(object):
                 # KeepKey alpha: a token sliced from a packed V3 path
                 # ("path.[0:20]" or "path.[-20:]", as Uniswap's descriptors
                 # write it) is the path's first or last token; the device
-                # reads the path and takes that end (V3_PATH_* flags).
-                for suffix, end_flag in ((".[0:20]", FORMATTER_FLAG_V3_PATH_FIRST),
+                # reads the path and takes that end (a bytes token is the
+                # first; V3_PATH_LAST the last).
+                for suffix, end_flag in ((".[0:20]", 0),
                                          (".[-20:]", FORMATTER_FLAG_V3_PATH_LAST)):
                     if isinstance(token, str) and token.endswith(suffix):
                         base = _resolve_path(root, token[:-len(suffix)])
@@ -703,9 +705,10 @@ class CalldataCompiler(object):
                             break  # another slice: compiled as a slice step
                         arguments.append((2, 1, intern_path(base)))
                         v3_path_flag = end_flag
+                        v3_path = True
                         token = None
                         break
-                if v3_path_flag:
+                if v3_path:
                     pass
                 elif isinstance(token, str) and token.startswith("0x"):
                     raw = _hex_address(token)
@@ -1065,9 +1068,7 @@ FORMATTER_FLAG_RECIPIENT = 1
 FORMATTER_FLAG_TX_VALUE = 2
 # KeepKey alpha: a tokenAmount whose token is the first or last token of a
 # packed Uniswap V3 path (bytes) in the calldata.
-FORMATTER_FLAG_V3_PATH_FIRST = 4
-FORMATTER_FLAG_V3_PATH_LAST = 128
-FORMATTER_FLAGS_V3_PATH = 0x84
+FORMATTER_FLAG_V3_PATH_LAST = 128   # a bytes token is the first end; this the last
 # "settlement" roles, one per field: the type, identifier, amount or
 # recipient of an item of the order. An item without a recipient is given
 # away, and is read like a payment (the device nets one against the other).
@@ -1141,7 +1142,7 @@ DEVICE_CAPABILITIES = {
 EXTENDED_CAPABILITIES = dict(
     DEVICE_CAPABILITIES,
     formatter_flags={10: FORMATTER_FLAG_RECIPIENT, 2: FORMATTER_FLAG_TX_VALUE,
-                     3: FORMATTER_FLAGS_V3_PATH},
+                     3: FORMATTER_FLAG_V3_PATH_LAST},
     settlement=True, embedded_scalar_arguments=True, safe_typed_calls=True,
     typed_iteration=True, abi_blob=True,
 )
@@ -1400,8 +1401,7 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
             return "a settlement role needs the header flag, one per field"
         if flags & FORMATTER_FLAG_TX_VALUE and not calldata:
             return "a value check applies to calldata"
-        v3_path = flags & FORMATTER_FLAGS_V3_PATH
-        if v3_path and (not calldata or v3_path == FORMATTER_FLAGS_V3_PATH):
+        if flags & FORMATTER_FLAG_V3_PATH_LAST and not calldata:
             return "a V3 path token is one end of a calldata path"
         roles, required = capabilities["formatters"][kind]
         seen = set()
@@ -1423,7 +1423,8 @@ def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
             if not _value_allowed(kind, role, cls):
                 return ("formatter kind %d argument role %d has the wrong "
                         "type" % (kind, role))
-            if kind == 3 and role == 2 and (cls == CLASS_BYTES) != bool(v3_path):
+            if kind == 3 and role == 2 and (
+                    not calldata if cls == CLASS_BYTES else flags & FORMATTER_FLAG_V3_PATH_LAST):
                 return "a tokenAmount token is a bytes path only as a V3 path end"
             if source == 3 and role in (5, 8) and index not in short_strings:
                 return "signer text is longer than the device shows"

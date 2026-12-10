@@ -511,7 +511,7 @@ def _registry_target():
     if profile == "embedded-scalar":
         # 1305, and Uniswap's V3 Router02 exactInput / exactOutput, whose
         # tokenPath "params.path.[0:20]" / "[-20:]" the alpha device reads as
-        # an end of the packed path (V3_PATH_* formatter flags).
+        # an end of the packed path (a bytes token; V3_PATH_LAST for the last).
         return EXTENDED_CAPABILITIES, 1307
     raise ValueError("unknown ERC-7730 registry target: " + profile)
 
@@ -1120,8 +1120,8 @@ def _v3_path_descriptor(fields):
 
 def test_alpha_v3_path_formatter_and_path_end_tokens():
     """uniswapV3Path (kind 16) shows a packed path; a tokenAmount sliced from
-    its first or last 20 bytes names that end as its token (V3_PATH_FIRST 4,
-    V3_PATH_LAST 128). Both are alpha (EXTENDED) only for the flags."""
+    its first or last 20 bytes names that end as its token (a bytes token is
+    the first; formatter flag V3_PATH_LAST 128 the last, alpha (EXTENDED))."""
     descriptor = _v3_path_descriptor([
         {"path": "params.path", "label": "Path", "format": "uniswapV3Path"},
         {"path": "params.amountIn", "label": "Spend", "format": "tokenAmount",
