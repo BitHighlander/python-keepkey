@@ -131,6 +131,9 @@ class KeepKeyTest(unittest.TestCase):
             self.client.set_debuglink(debug_transport)
         else:
             self.client = KeepKeyClient(transport)
+        # A cleanup, not tearDown: it also runs when setUp skips or fails,
+        # which otherwise leaks both UDP sockets (select() breaks past 1024).
+        self.addCleanup(lambda: self.client.close())
         self.client.set_tx_api(tx_api.TxApiBitcoin)
 
         # Per-test screenshot directory (unittest runner — conftest.py handles pytest)
@@ -197,9 +200,6 @@ class KeepKeyTest(unittest.TestCase):
     def setup_mnemonic_pin_passphrase(self):
         self.client.load_device_by_mnemonic(mnemonic=self.mnemonic12, pin=self.pin4, passphrase_protection=True, label='test', language='english')
         reset_screenshot_capture(self.client)
-
-    def tearDown(self):
-        self.client.close()
 
     def assert_shows_address(self, call, expected):
         """Run `call`, a show_display request, and assert one of the screens
