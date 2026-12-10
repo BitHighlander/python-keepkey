@@ -9,6 +9,7 @@ from keepkeylib import messages_pb2 as proto
 from keepkeylib import messages_solana_pb2 as solana
 from keepkeylib import messages_ton_pb2 as ton
 from keepkeylib import messages_tron_pb2 as tron
+from keepkeylib import types_pb2 as types
 from keepkeylib.tools import b58decode, b58encode, parse_path
 
 from test_msg_tron_signtx import (_field, _trc10_raw_data, _tron_address,
@@ -143,6 +144,10 @@ class TestMsgUnverifiedTx(common.KeepKeyTest):
     def test_a_short_first_chunk_signs_nothing(self):
         response, _ = self._walk(self._exec(1, first=3))
         self.assertIsInstance(response, proto.Failure)
+        # A refusal of the request's shape, not the user declining.
+        self.assertEqual(response.code, types.Failure_SyntaxError)
+        self.assertEqual(response.message,
+                         "Data arrived in a shape the device will not sign")
 
 
 if __name__ == "__main__":

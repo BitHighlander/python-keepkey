@@ -173,23 +173,35 @@ class TestMsgEthereumSigntx(common.KeepKeyTest):
             def assert_amount_is_safe(**tx):
                 # The 7.15 formatter has enough capacity for every uint256
                 # value. Prove disclosure, then cancel cleanly so this path
-                # cannot poison the next test's session.
-                with self.client:
-                    self.client.set_expected_responses([
-                        proto.ButtonRequest(
-                            code=proto_types.ButtonRequest_ConfirmOutput),
-                        proto.Failure(
-                            code=proto_types.Failure_ActionCancelled,
-                            message="Signing cancelled by user"),
-                    ])
-                    with ScreenRecorder(self.client, answer=False) as recorder:
-                        with self.assertRaises(CallException):
-                            self.client.ethereum_sign_tx(**tx)
-                self.assertEqual(len(recorder.screens), 1)
+                # cannot poison the next test's session. A number is never
+                # split across pages, so it may open the second page: accept
+                # pages until the one that holds it, and cancel there.
+                digits = str(max_uint256)[:39]
+                screens = []
+                original = self.client.callback_ButtonRequest
+
+                def record(msg):
+                    layout = bytes(self.client._read_oled_after_settle())
+                    screens.append(layout)
+                    if oled_text.find_line(layout, digits) is None:
+                        self.client.debug.press_yes()
+                    else:
+                        self.client.debug.press_no()
+                    return proto.ButtonAck()
+
+                self.client.callback_ButtonRequest = record
+                try:
+                    with self.assertRaises(CallException) as raised:
+                        self.client.ethereum_sign_tx(**tx)
+                finally:
+                    self.client.callback_ButtonRequest = original
+                self.assertEqual(raised.exception.args[1],
+                                 "Signing cancelled by user")
                 # The full value is drawn, not blanked: its leading digits fill
-                # the first body line exactly as the firmware's font renders.
-                self.assertIsNotNone(oled_text.find_line(
-                    recorder.screens[0], str(max_uint256)[:39]))
+                # a body line exactly as the firmware's font renders, on one
+                # page, before the review ends.
+                self.assertIsNotNone(oled_text.find_line(screens[-1], digits))
+                self.assertLessEqual(len(screens), 3)
         else:
             def assert_amount_is_safe(**tx):
                 # 7.14.x has the smaller formatter and its safe behavior is

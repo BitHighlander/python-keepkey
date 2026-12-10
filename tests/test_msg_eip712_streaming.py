@@ -645,8 +645,8 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
             # The spender is whole, so the summary takes two pages.
             ("PERMIT2 1/2", "Allow "
                             "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af to "
-                            "spend UNLIMITED USDC from this wa"),
-            ("PERMIT2 2/2", "llet until 2026-05-10 06:19 UTC"),
+                            "spend UNLIMITED USDC from this"),
+            ("PERMIT2 2/2", "wallet until 2026-05-10 06:19 UTC"),
             ("LIMITS", "Spender may take\nUNLIMITED USDC"),
             ("LIMITS", "Allowance expires\n2026-05-10 06:19 UTC"),
             ("LIMITS", "Signature valid until\n2026-04-10 06:49 UTC"),
@@ -789,9 +789,9 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         screens = self._screens()
         self.assertTrue(oled_text.shows(
             screens[0], "Allow 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af to "
-                        "spend 250 USDC from this wallet un"))
+                        "spend 250 USDC from this wallet"))
         self.assertTrue(oled_text.shows(screens[1],
-                                        "til 2026-05-10 06:19 UTC"))
+                                        "until 2026-05-10 06:19 UTC"))
         self.assertTrue(oled_text.shows(screens[2],
                                         "Spender may take\n250 USDC"))
         other = copy.deepcopy(exact)
@@ -1282,7 +1282,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         first = next(i for i, (_, body) in enumerate(screens)
                      if body.startswith('data ('))
         self.assertLess(warning, first)
-        self.assertIn('to spend ALL your USDC', screens[warning][1])
+        self.assertIn("to spend ALL the Safe's USDC", screens[warning][1])
         self.assertEqual(self._parts(screens, 'data', 'bytes')[0],
                          '0x' + data)
 
@@ -1327,7 +1327,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         self.assertEqual(
             [body for title, body in screens if title == 'UNLIMITED approval'],
             ['Allow 0xC92E8bdf79f0507f65a392b0ab4667716BFE0110 to spend '
-             'ALL your WETH'])
+             "ALL the Safe's WETH"])
 
 if __name__ == '__main__':
     unittest.main()
