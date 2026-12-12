@@ -132,8 +132,11 @@ class TestMsgSolanaSignTx(common.KeepKeyTest):
             "0c0000010302000000cbbe010000000000")
         pubkey = self._get_from_pubkey()
         raw[42:74] = pubkey
-        resp = self.client.call(messages.SolanaSignTx(
-            address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=bytes(raw)))
+        with ScreenRecorder(self.client) as recorder:
+            resp = self.client.call(messages.SolanaSignTx(
+                address_n=parse_path("m/44'/501'/0'/0'"), raw_tx=bytes(raw)))
+        self.assertIsNotNone(find_text(
+            recorder.screens, "Compute unit limit 150\nLoaded account data limit 1024 bytes"))
         eddsa.new(eddsa.import_public_key(pubkey), 'rfc8032').verify(
             bytes(raw), bytes(resp.signature))
 
