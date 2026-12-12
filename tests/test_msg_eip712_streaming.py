@@ -1282,7 +1282,10 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         first = next(i for i, (_, body) in enumerate(screens)
                      if body.startswith('data ('))
         self.assertLess(warning, first)
-        self.assertIn("to spend ALL the Safe's USDC", screens[warning][1])
+        # 7.17 names the Safe as the balance owner. Older versions use
+        # the same "your" wording as an ordinary unlimited approval.
+        owner = "the Safe's" if self.firmware_at_least("7.17.0") else "your"
+        self.assertIn("to spend ALL %s USDC" % owner, screens[warning][1])
         self.assertEqual(self._parts(screens, 'data', 'bytes')[0],
                          '0x' + data)
 

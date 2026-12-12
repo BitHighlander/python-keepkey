@@ -33,6 +33,9 @@ class TestSolanaConfBalMessage(common.KeepKeyTest):
     def setUp(self):
         super(TestSolanaConfBalMessage, self).setUp()
         self.requires_fullFeature()
+        # 7.15 introduced plain-text review. The specific private-key
+        # warning arrived later, so retain the ordinary-text control on 7.15.
+        self.requires_firmware("7.15.0")
         self.requires_message("SolanaSignMessage")
         self.setup_mnemonic_allallall()
 
@@ -59,12 +62,14 @@ class TestSolanaConfBalMessage(common.KeepKeyTest):
                   "rfc8032").verify(message, bytes(resp.signature))
 
     def test_standard_derivation_message(self):
+        self.requires_firmware("7.17.0")
         self.client.apply_policy("AdvancedMode", False)
         resp, screens = self._sign(MESSAGE, "conf-bal-standard")
         self._assert_named(screens)
         self._assert_signature(resp, MESSAGE)
 
     def test_seed_scoped_derivation_message(self):
+        self.requires_firmware("7.17.0")
         # A raw seed is not plain text: AdvancedMode gates it, and the review
         # still names it before the raw bytes.
         self.client.apply_policy("AdvancedMode", True)

@@ -384,6 +384,8 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
     def setUp(self):
         super().setUp()
         self.requires_fullFeature()
+        # Older devices have no capability list and lack the definition messages.
+        self.requires_firmware(common.CAPABILITIES_SINCE)
         self.requires_release_capability("safe-typed-calls")
         self.setup_mnemonic_abandon()
         self.client.apply_policy("AdvancedMode", 1)
