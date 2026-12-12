@@ -51,9 +51,12 @@ def _firmware_accepts(program):
     with tempfile.NamedTemporaryFile() as compiled:
         compiled.write(program)
         compiled.flush()
-        return subprocess.call([validator, compiled.name],
-                               stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL) == 0
+        status = subprocess.call([validator, compiled.name],
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        if status not in (0, 1):
+            raise RuntimeError("firmware validator failed with status %d" % status)
+        return status == 0
 
 
 def _requires_firmware(version):
@@ -512,7 +515,9 @@ def _registry_target():
         # 1305, and Uniswap's V3 Router02 exactInput / exactOutput, whose
         # tokenPath "params.path.[0:20]" / "[-20:]" the alpha device reads as
         # an end of the packed path (a bytes token; V3_PATH_LAST for the last).
-        return EXTENDED_CAPABILITIES, 1307
+        # Of those 1307 formats, the exact 1inch increaseEpoch program
+        # below was withdrawn. Still check the device on all 1450 formats.
+        return EXTENDED_CAPABILITIES, 1306
     raise ValueError("unknown ERC-7730 registry target: " + profile)
 
 
@@ -541,6 +546,7 @@ def test_official_registry_all_calldata_formats_reach_firmware():
     capabilities, expected_signable = _registry_target()
     failures = []
     unsupported = []
+    withdrawn = []
     signable = 0
     checked = 0
     for path in glob.glob(os.path.join(
@@ -569,6 +575,13 @@ def test_official_registry_all_calldata_formats_reach_firmware():
                 # The device verifier and the compiler's capability mirror
                 # must agree on every format, in both directions.
                 reason = device_refusal(program, capabilities)
+                if reason == "revoked catalog program":
+                    withdrawn.append((os.path.basename(path), signature,
+                                      hashlib.sha256(b"\x00" + program).hexdigest()))
+                    with pytest.raises(DeviceCannotExecute, match="revoked catalog program"):
+                        compile_calldata(descriptor, signature,
+                                         deployment["chainId"], deployment["address"],
+                                         capabilities=capabilities)
                 executable = reason is None
                 if _firmware_accepts(program) != executable:
                     raise AssertionError(
@@ -586,6 +599,12 @@ def test_official_registry_all_calldata_formats_reach_firmware():
     # Passing the parser is not signability: only these pass the device's
     # preload capability checks.
     assert signable == expected_signable
+    if capabilities is EXTENDED_CAPABILITIES:
+        assert withdrawn == [("calldata-AggregationRouterV6.json",
+                              "increaseEpoch(uint96 series)",
+                              "327d33798712888f2b1eb1a2ed7eea4b8441a0dee379d327c5c1dbab3ce87433")]
+    else:
+        assert withdrawn == []
 
 
 def test_compiles_official_uniswap_eip712_fixture_through_firmware():

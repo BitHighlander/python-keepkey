@@ -1137,6 +1137,31 @@ DEVICE_CAPABILITIES = {
     "abi_blob": False,
 }
 
+# Mirror alpha's firmware-pinned SHA-256(0x00 || program) withdrawals
+# (keepkey-firmware f9c5d402c, lib/firmware/erc7730_revoked.inc). A corrected
+# program at the same chain, contract and selector has a different leaf.
+_ALPHA_REVOKED_LEAVES = frozenset(bytes.fromhex(digest) for digest in (
+    "327d33798712888f2b1eb1a2ed7eea4b8441a0dee379d327c5c1dbab3ce87433",
+    "9543ffe38e4e88b5a74f032b0bc3c1debf0a002c0485c4536db8f033c0988bb7",
+    "94aa13b46e9aae5190641f3a697ffaa5d0fe97f4153684a010ca13734258a5ef",
+    "790838b76bd7e22c0ac9d75316a7bbb56dc566f150e2316698028691cbf8666f",
+    "e54566a4d180ba78fd95d96607fc1787df5fb36c7fe63322ce4ff901b732844f",
+    "9d850cb73567f3064471381e9aa53b7ea77f948205fcb341a288dc8bcd7f60c1",
+    "b42eb10deb805c51107b5d102a7dbff016c750b086d0638dbf1847043374b697",
+    "c3afc05e223e200429b0274ac977496e163426589b33f9afcacbf1f2a81c4f5e",
+    "8d0ae6b6a75976eabd9f1339dea5f2fda5cb35d79cd47f658aa695e1e8ba3153",
+    "92cbb0550f51f2fd3a930f3da73fc5d7b13ef3f6a64debb0179bbbd9d15d7a15",
+    "b757201d3ad2d9468675f6d9db5e957b804bb2ae9b88163c5a5d103c6140bc0a",
+    "f0bb6c3159a8a715c99209324069a992dc720665d1faef28868abd7618a5e611",
+    "80155daae79014610480402acb576a42b605ba6617c012709effa81b74c2ccb9",
+    "957bbc5354b23ed36f029df2691078bc7e5181da245864ab61d4f62117a78273",
+    "493de6271ca8b72d66abe0f588b888c76b3655d434981e7c3389d50f4b256af2",
+    "361a62e0ad4e44946f4ada9bca3ed53f8673f5ef0574a2a5ae632e337be52501",
+    "3e56a630a79e7932a3c5288134793a2bea05b3f859e52133e2942441deacefb1",
+    "d271056d102d529e56c73cb83be5ff006222ab2905145207464ca2be0b3997ea",
+))
+
+
 # Later interpreters also review canonical SafeTx calls, typed array elements
 # and settlement roles. Select this target explicitly for those devices.
 EXTENDED_CAPABILITIES = dict(
@@ -1144,7 +1169,7 @@ EXTENDED_CAPABILITIES = dict(
     formatter_flags={10: FORMATTER_FLAG_RECIPIENT, 2: FORMATTER_FLAG_TX_VALUE,
                      3: FORMATTER_FLAG_V3_PATH_LAST},
     settlement=True, embedded_scalar_arguments=True, safe_typed_calls=True,
-    typed_iteration=True, abi_blob=True,
+    typed_iteration=True, abi_blob=True, revoked_leaves=_ALPHA_REVOKED_LEAVES,
 )
 # The verifier's table limits (erc7730_catalog.c).
 TABLE_LIMITS = {1: 96, 2: 64, 3: 64, 4: 64, 5: 32, 6: 64, 7: 64, 8: 64}
@@ -1248,6 +1273,9 @@ def _abi_walk(nodes, steps):
 
 def device_refusal(program, capabilities=DEVICE_CAPABILITIES):
     """Why the device would refuse `program` at preload, or None."""
+    revoked = capabilities.get("revoked_leaves")
+    if revoked and hashlib.sha256(b"\x00" + program).digest() in revoked:
+        return "revoked catalog program"
     # Header byte 6 holds flags: TRAILING_DATA for calldata, SETTLEMENT for
     # typed data.
     allowed = {1: TRAILING_DATA, 2: SETTLEMENT}.get(program[7], 0)
