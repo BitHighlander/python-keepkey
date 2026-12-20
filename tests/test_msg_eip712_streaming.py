@@ -10,7 +10,6 @@
 
 import copy
 import struct
-import time
 import unittest
 
 import common
@@ -24,7 +23,6 @@ from keepkeylib import types_pb2 as types
 from keepkeylib.client import CallException
 
 PATH = [0x8000002C, 0x8000003C, 0x80000000, 0, 0]
-SETTLE = 0.3  # seconds for a confirm screen to finish drawing
 
 # assets/eip-712/Example.js in ethereum/EIPs publishes every intermediate.
 SPEC_MAIL = {
@@ -308,15 +306,11 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         resp = self.client.call_raw(msg)
         for _ in range(max_steps):
             if isinstance(resp, proto.ButtonRequest):
-                # This is a manual, device-driven call_raw() loop, so no
-                # callback_ButtonRequest() will capture the field being
-                # approved. Retain it while that exact field is still active.
-                self.client.capture_oled()
-                # capture_oled() only settles when screenshots are enabled;
-                # the text assertions need the finished frame either way.
-                time.sleep(SETTLE)
-                self.frames.append(
-                    (resp.code, bytes(self.client.debug.read_layout())))
+                # call_raw() bypasses the callback. Use the same finished
+                # frame for the assertions and optional PNG before pressing.
+                layout = self.client._read_oled_after_settle()
+                self.client.capture_oled(layout)
+                self.frames.append((resp.code, layout))
                 if ((decline_final and
                      resp.code == types.ButtonRequest_SignTx) or
                         decline_at == len(self.frames) - 1):
@@ -989,8 +983,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         resp = self.client.call_raw(msg)
         for _ in range(400):
             if isinstance(resp, proto.ButtonRequest):
-                time.sleep(SETTLE)
-                layout = bytes(self.client.debug.read_layout())
+                layout = self.client._read_oled_after_settle()
                 if oled_text.find_line(layout, 'UNLIMITED ALLOWANCE',
                                        oled_text.TITLE_FONT) is not None:
                     self.client.debug.press_no()
