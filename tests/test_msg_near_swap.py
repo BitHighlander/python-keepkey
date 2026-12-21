@@ -32,6 +32,8 @@ NETWORKS = dict(base='Base', usdcbase='Base', arb='Arbitrum', op='Optimism',
 
 
 def account(path, asset):
+    if len(path) == 3 and path[1] == 0x80000000 + 607:
+        return "m/44'/607'/%d'" % (path[2] & 0x7fffffff)
     return {0: 'Bitcoin', 2: 'Litecoin', 3: 'Dogecoin', 5: 'Dash', 60: NETWORKS.get(asset, 'Ethereum'),
             133: 'Zcash', 144: 'Ripple', 145: 'BitcoinCash', 195: 'TRON',
             501: 'Solana', 607: 'TON'}[path[1] & 0x7fffffff] + ' Account #0'
@@ -47,6 +49,8 @@ def deposit_pages(name):
     symbol = (q['originAsset'] if source in ('usdcbase', 'usdcop') else
               SYMBOLS.get(source, source.upper()))
     body = '~ Verified deposit\nSend %s %s' % (amount, symbol)
+    if source in NETWORKS:
+        body += ' on ' + NETWORKS[source]
     address = q['depositAddress']
     texts = ([body, address] if source in ('usdcbase', 'usdcop')
              else [body + '\n' + address])
