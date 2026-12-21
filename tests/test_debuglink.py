@@ -96,6 +96,7 @@ class TestConfirmationLayout(unittest.TestCase):
             with self.assertRaises(EmulatorNotResponding):
                 self.client._read_oled_after_settle()
         sock.recv.assert_called_once_with(64)
+        self.assertEqual(transport.buffer, b'')
         self.assertIn(call(2.0), sock.settimeout.call_args_list)
         sock.settimeout.assert_called_with(60)
 

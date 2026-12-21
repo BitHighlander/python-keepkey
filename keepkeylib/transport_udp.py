@@ -122,7 +122,9 @@ class UDPTransport(Transport):
             # Actionable and already explained -- let it reach the caller
             # instead of collapsing it to None. Listed first because on
             # Python 3 the handler below would otherwise catch it: IOError,
-            # OSError and socket.error are one class.
+            # OSError and socket.error are one class. A reply cut off by a
+            # deadline must not prefix the next one.
+            self.buffer = b''
             raise
         except socket.error:
             print("Failed to read from device")
