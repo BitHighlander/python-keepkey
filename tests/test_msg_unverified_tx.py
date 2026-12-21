@@ -142,10 +142,12 @@ class TestMsgUnverifiedTx(common.KeepKeyTest):
         self._check(self._exec(1), eth.EthereumTxRequest, ["Runs other code"])
 
     def test_a_short_first_chunk_signs_nothing(self):
-        for advanced in (0, 1):
-            with self.subTest(advanced=advanced):
+        # 3 bytes hide the selector; 4 and 131 show a Safe exec but not its
+        # operation word, which AdvancedMode needs too.
+        for advanced, first in ((0, 3), (1, 3), (1, 4), (1, 131)):
+            with self.subTest(advanced=advanced, first=first):
                 self.client.apply_policy("AdvancedMode", advanced)
-                response, _ = self._walk(self._exec(1, first=3))
+                response, _ = self._walk(self._exec(1, first=first))
                 self.assertIsInstance(response, proto.Failure)
                 # A refusal of the request's shape, not the user declining.
                 self.assertEqual(response.code, types.Failure_SyntaxError)
