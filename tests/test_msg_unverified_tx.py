@@ -142,12 +142,37 @@ class TestMsgUnverifiedTx(common.KeepKeyTest):
         self._check(self._exec(1), eth.EthereumTxRequest, ["Runs other code"])
 
     def test_a_short_first_chunk_signs_nothing(self):
-        response, _ = self._walk(self._exec(1, first=3))
-        self.assertIsInstance(response, proto.Failure)
-        # A refusal of the request's shape, not the user declining.
-        self.assertEqual(response.code, types.Failure_SyntaxError)
-        self.assertEqual(response.message,
-                         "Data arrived in a shape the device will not sign")
+        for advanced in (0, 1):
+            with self.subTest(advanced=advanced):
+                self.client.apply_policy("AdvancedMode", advanced)
+                response, _ = self._walk(self._exec(1, first=3))
+                self.assertIsInstance(response, proto.Failure)
+                # A refusal of the request's shape, not the user declining.
+                self.assertEqual(response.code, types.Failure_SyntaxError)
+                self.assertEqual(
+                    response.message,
+                    "Data arrived in a shape the device will not sign")
+        self.client.apply_policy("AdvancedMode", 0)
+
+    def test_a_safe_delegatecall_is_warned_of_in_advanced_mode(self):
+        """AdvancedMode skips the NOT VERIFIED warning, never the
+        DELEGATECALL one (owner decision, 2026-12-21)."""
+        self.client.apply_policy("AdvancedMode", 1)
+        try:
+            for operation, expected in ((0, False), (1, True)):
+                response, screens = self._walk(self._exec(operation))
+                self.assertIsInstance(response, eth.EthereumTxRequest)
+                titles = [t for t, _ in screens]
+                self.assertFalse(any(t.startswith(TITLE) for t in titles))
+                self.assertEqual("DELEGATECALL" in titles, expected)
+            _, screens = self._walk(self._exec(1))
+            at = [t for t, _ in screens].index("DELEGATECALL")
+            self.assertIn("Runs other code as your Safe", screens[at][1])
+            response, _ = self._walk(self._exec(1), decline_at=at)
+            self.assertIsInstance(response, proto.Failure)
+            self.assertEqual(response.code, types.Failure_ActionCancelled)
+        finally:
+            self.client.apply_policy("AdvancedMode", 0)
 
 
 if __name__ == "__main__":
