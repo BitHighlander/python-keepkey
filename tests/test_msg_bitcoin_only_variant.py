@@ -379,16 +379,6 @@ class TestBitcoinOnlyVariant(common.KeepKeyTest):
     # L5 -- stripped coin NAMES are refused
     # ------------------------------------------------------------------
 
-    def test_near_swap_has_no_capability_or_handler(self):
-        self.assertNotIn(proto.Features.CAPABILITY_NEAR_SWAP_ORDER,
-                         self.client.features.capabilities)
-        self.assertNotIn(proto.Features.CAPABILITY_NEAR_SWAP_MATCHED,
-                         self.client.features.capabilities)
-        msg = proto.NearSwapOrder(
-            version=1, manager_signature=bytes(64),
-            quote_projection=b'{}')
-        self._assert_unknown_message('NearSwapOrder', self._probe(msg))
-
     def test_digidollar_has_no_capability_and_is_refused(self):
         """No DigiDollar address here, never a Bitcoin address in its place;
         the signer's DigiDollar refusals hold on this product too."""
@@ -715,6 +705,20 @@ class TestBitcoinOnlyVariant(common.KeepKeyTest):
             self._confirm_codes(),
             [proto_types.ButtonRequest_ConfirmOutput,
              proto_types.ButtonRequest_SignTx])
+
+    # ------------------------------------------------------------------
+    # L12 -- NEAR 1Click is absent
+    # ------------------------------------------------------------------
+
+    def test_near_swap_has_no_capability_or_handler(self):
+        self.assertNotIn(proto.Features.CAPABILITY_NEAR_SWAP_ORDER,
+                         self.client.features.capabilities)
+        self.assertNotIn(proto.Features.CAPABILITY_NEAR_SWAP_MATCHED,
+                         self.client.features.capabilities)
+        msg = proto.NearSwapOrder(
+            version=1, manager_signature=bytes(64),
+            quote_projection=b'{}')
+        self._assert_unknown_message('NearSwapOrder', self._probe(msg))
 
 
 if __name__ == '__main__':
