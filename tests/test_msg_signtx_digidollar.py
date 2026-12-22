@@ -208,12 +208,13 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
         self.client.set_tx_api(TxApiDigiByte)
 
     def _sign(self, inputs, outputs, tx_api=None, version=DD_TRANSFER_VERSION,
-              decline=None):
+              decline=None, screens=None, debug_processor=None):
         """Sign a transfer, pressing no on the `decline` screen; returns
-        (screens, serialized tx)."""
+        (screens, serialized tx). Pass `screens` to keep them on a refusal."""
         if tx_api is not None:
             self.client.set_tx_api(tx_api)
-        screens = []
+        if screens is None:
+            screens = []
         press = self.client.callback_ButtonRequest
 
         def record(msg):
@@ -226,7 +227,8 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
         self.client.callback_ButtonRequest = record
         try:
             _, serialized = self.client.sign_tx(
-                'DigiByte', inputs, outputs, version=version)
+                'DigiByte', inputs, outputs, version=version,
+                debug_processor=debug_processor)
         finally:
             del self.client.callback_ButtonRequest
         return screens, serialized
@@ -337,7 +339,8 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
         self.assertIn(b'\x51\x20' + NODE_B_KEY, raw)
 
     def test_exact_transfer(self):
-        """All $10.00 to node B: no DigiDollar change, no change screen."""
+        """All $10.00 to node B: no DigiDollar change and no DigiDollar
+        change screen."""
         self._transfer()
         screens, raw = self._sign(self._inputs(), [
             self._payee(), self._change("86'/20'/0'/1/1", 490000000),
@@ -482,7 +485,7 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
              [self._payee(), self._payee(), dgb_change, self._record(500, 500)],
              invalid),
             ('DigiByte payee',
-             [self._payee(), self._payee(DGB_PAYEE, 100000000),
+             [self._payee(DGB_PAYEE, 100000000),
               self._change("86'/20'/0'/1/1", 390000000), self._record(1000)],
              invalid),
             ('change to another account',
@@ -495,15 +498,68 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
 
     def test_refuses_duplicate_payment(self):
         """The same DigiDollar payment from other inputs is the duplicate
-        warning's case, as for any coin."""
+        warning's case, as for any coin: $3.00 to node B from T1 and T2,
+        then $3.00 to node B from T3's outputs."""
+        self._transfer()
+        self._sign(self._inputs(), [
+            self._payee(), self._change("86'/20'/0'/1/0", 0),
+            self._change("86'/20'/0'/1/1", 490000000), self._record(300, 700)])
+        screens = []
+        self._assert_sign_refused(
+            [self._input("86'/20'/0'/1/0", T3, 1, 0),
+             self._input("86'/20'/0'/1/1", T3, 2, 490000000)],
+            [self._payee(), self._change("86'/20'/0'/1/2", 0),
+             self._change("86'/20'/0'/1/3", 480000000), self._record(300, 400)],
+            'Transaction cancelled', code=proto_types.Failure_ActionCancelled,
+            screens=screens)
+        self.assertEqual(screens[0][0], proto_types.ButtonRequest_ConfirmOutput)
+        self.assertEqual(screens[1][0], proto_types.ButtonRequest_Other)
+        self.assertEqual(screens[1][1][0], 'Possible duplicate payment')
+        self.assertEqual(len(screens), 2)
+
+    def test_outputs_changed_after_review_are_refused(self):
+        """Phase 2 sends the outputs again to be serialized. A record (or any
+        output) that differs from the reviewed one would give a transaction
+        whose outputs are not the ones signed: refused before any witness."""
         self._transfer()
         outputs = [self._payee(), self._change("86'/20'/0'/1/0", 0),
                    self._change("86'/20'/0'/1/1", 490000000),
                    self._record(300, 700)]
-        self._sign(self._inputs(), outputs)
+        changed = self._record(700, 300)
+        seen = []
+
+        def replay(req, msg):
+            if req.details.tx_hash or req.request_type != proto_types.TXOUTPUT:
+                return msg
+            index = req.details.request_index
+            seen.append(index)
+            if index == 3 and seen.count(3) == 2:
+                msg.outputs[0].CopyFrom(changed)
+            return msg
+
         self._assert_sign_refused(
-            list(reversed(self._inputs())), outputs, 'Transaction cancelled',
-            code=proto_types.Failure_ActionCancelled)
+            self._inputs(), outputs, 'Transaction has changed during signing',
+            code=proto_types.Failure_SyntaxError, debug_processor=replay)
+        self.assertEqual(seen, [0, 1, 2, 3, 0, 1, 2, 3])
+        # Control: replaying the reviewed outputs signs T3.
+        _, raw = self._sign(self._inputs(), outputs, debug_processor=lambda r, m: m)
+        self._assert_signed(raw, T3_HEX, 2)
+
+    def test_fee_threshold_counts_digidollar_outputs(self):
+        """T3's weight is 1104 (Core: vsize 276), its DD payee and record
+        included, so the warning starts above 1104 * 500000 / 4000 sat plus
+        the 0.1 DGB floor, 10,138,000 sat: that fee is not warned about, one
+        satoshi more is."""
+        self._transfer()
+        fee = proto_types.ButtonRequest_FeeOverThreshold
+        for change, warned in ((500000000 - 10138000, False),
+                               (500000000 - 10138001, True)):
+            with self.subTest(warned=warned):
+                screens, _ = self._sign(self._inputs(), [
+                    self._payee(), self._change("86'/20'/0'/1/0", 0),
+                    self._change("86'/20'/0'/1/1", change),
+                    self._record(300, 700)])
+                self.assertEqual(warned, fee in [code for code, _ in screens])
 
 
 if __name__ == '__main__':

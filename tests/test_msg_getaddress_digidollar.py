@@ -23,6 +23,7 @@ import unittest
 
 import common
 import keepkeylib.ckd_public as bip32
+import keepkeylib.messages_pb2 as proto
 import keepkeylib.types_pb2 as proto_types
 from keepkeylib.client import CallException
 from keepkeylib.tools import b58encode, btc_hash, parse_path
@@ -51,13 +52,17 @@ def _polymod(values):
 
 
 def taproot_program(address, hrp='dgb'):
-    """The witness program of a bech32m witness-version-1 address (BIP-350)."""
+    """The witness program of a bech32m witness-version-1 address (BIP-350).
+    Raises ValueError, also under python -O."""
     sep = address.rindex('1')
-    assert address[:sep] == hrp, address
+    if address[:sep] != hrp:
+        raise ValueError('wrong prefix: ' + address)
     data = [BECH32.index(c) for c in address[sep + 1:]]
     expanded = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
-    assert _polymod(expanded + data) == BECH32M_CONST, address
-    assert data[0] == 1, address
+    if _polymod(expanded + data) != BECH32M_CONST:
+        raise ValueError('bad checksum: ' + address)
+    if data[0] != 1:
+        raise ValueError('not witness version 1: ' + address)
     acc = bits = 0
     program = bytearray()
     for value in data[1:-6]:
@@ -66,8 +71,10 @@ def taproot_program(address, hrp='dgb'):
         if bits >= 8:
             bits -= 8
             program.append((acc >> bits) & 0xff)
-    assert bits < 5 and acc & ((1 << bits) - 1) == 0, address
-    assert len(program) == 32, address
+    if bits >= 5 or acc & ((1 << bits) - 1):
+        raise ValueError('bad padding: ' + address)
+    if len(program) != 32:
+        raise ValueError('not 32 bytes: ' + address)
     return bytes(program)
 
 
@@ -98,6 +105,32 @@ class TestMsgGetaddressDigidollar(common.KeepKeyTest):
         self.assertEqual(self._get(path, digidollar=False), VECTOR_TAPROOT)
         self.assertEqual(dd_address(taproot_program(VECTOR_TAPROOT)),
                          VECTOR_DD)
+
+    def test_reference_decoder_refuses_bad_addresses(self):
+        """The decoder the vectors rest on checks without assert."""
+        self.assertEqual(len(taproot_program(VECTOR_TAPROOT)), 32)
+        last = 'q' if VECTOR_TAPROOT[-1] != 'q' else 'p'
+        for bad in (VECTOR_TAPROOT[:-1] + last,
+                    'btc' + VECTOR_TAPROOT[3:]):
+            with self.assertRaises(ValueError):
+                taproot_program(bad)
+
+    def test_client_requires_the_capability(self):
+        """Firmware without capability 40 would ignore the flag and answer
+        with the dgb1p address: the client refuses to ask it."""
+        caps = self.client.features.capabilities
+        saved = list(caps)
+        del caps[:]
+        caps.extend(c for c in saved
+                    if c != proto.Features.CAPABILITY_DIGIDOLLAR_ADDRESS)
+        try:
+            with self.assertRaises(RuntimeError):
+                self._get(parse_path(VECTOR_PATH))
+        finally:
+            del caps[:]
+            caps.extend(saved)
+        # Control: the same request with the capability.
+        self.assertEqual(self._get(parse_path(VECTOR_PATH)), VECTOR_DD)
 
     def test_matches_the_taproot_output_key(self):
         """For receive and change, indices 0-4: the DD address encodes the

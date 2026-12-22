@@ -738,6 +738,10 @@ class ProtocolMixin(object):
         else:
             msg = proto.GetAddress(address_n=n, coin_name=coin_name, show_display=show_display, script_type=script_type)
         if digidollar:
+            # Older firmware skips the unknown field and would answer with
+            # the ordinary address of the same path.
+            if proto.Features.CAPABILITY_DIGIDOLLAR_ADDRESS not in self.features.capabilities:
+                raise RuntimeError("Firmware does not support DigiDollar addresses")
             msg.digidollar = True
         return self.call(msg)
 
