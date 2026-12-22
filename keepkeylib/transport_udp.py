@@ -74,7 +74,9 @@ class UDPTransport(Transport):
             yield
         finally:
             # A timed-out read replaces the socket; restore the current one.
-            self.socket.settimeout(previous)
+            # A failed replacement leaves none.
+            if self.socket is not None:
+                self.socket.settimeout(previous)
 
     @contextmanager
     def limit_io_until(self, deadline):
@@ -86,7 +88,8 @@ class UDPTransport(Transport):
             yield
         finally:
             self._deadline = previous
-            self.socket.settimeout(timeout)
+            if self.socket is not None:
+                self.socket.settimeout(timeout)
 
     def _limit_timeout(self):
         if self._deadline is None:
@@ -100,14 +103,26 @@ class UDPTransport(Transport):
             self.socket.settimeout(remaining)
 
     def _reopen(self):
-        timeout = self.socket.gettimeout()
-        self.socket.close()
-        self._open()
-        self.socket.settimeout(timeout)
+        # Connect the replacement while the old socket still holds its port:
+        # freed first, the port can be handed straight back to the
+        # replacement, and late datagrams of the abandoned reply reach it.
         self.buffer = b''
+        old = self.socket
+        timeout = old.gettimeout()
+        try:
+            self._open()
+            self.socket.settimeout(timeout)
+        except Exception:
+            if self.socket is not old:
+                self.socket.close()
+            self.socket = None
+            raise
+        finally:
+            old.close()
 
     def _close(self):
-        self.socket.close()
+        if self.socket is not None:
+            self.socket.close()
         self.socket = None
         self.buffer = ''
 
@@ -126,7 +141,7 @@ class UDPTransport(Transport):
         try:
             (msg_type, datalen) = self._read_headers(FakeRead(self._raw_read))
             return (msg_type, self._raw_read(datalen))
-        except EmulatorNotResponding:
+        except EmulatorNotResponding as error:
             # Actionable and already explained -- let it reach the caller
             # instead of collapsing it to None. Listed first because on
             # Python 3 the handler below would otherwise catch it: IOError,
@@ -134,7 +149,11 @@ class UDPTransport(Transport):
             # deadline must not prefix the next one: drop what was read and
             # replace the socket, so datagrams of the abandoned reply that are
             # queued or still in flight never reach the next read.
-            self._reopen()
+            try:
+                self._reopen()
+            except Exception as reopen_error:
+                # Keep the emulator's error; say why recovery failed too.
+                raise error from reopen_error
             raise
         except socket.error:
             print("Failed to read from device")

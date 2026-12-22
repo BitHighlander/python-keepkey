@@ -19,6 +19,7 @@
 # The script has been modified for KeepKey Device.
 
 import socket
+import time
 import unittest
 from contextlib import ExitStack
 from itertools import cycle
@@ -153,11 +154,19 @@ class TestConfirmationLayout(unittest.TestCase):
             sock.settimeout.assert_called_with(60)
         self.assertIsNone(transport._deadline)
 
+    @staticmethod
+    def _timed_socket(timeout):
+        """A mock socket whose gettimeout() reports its last settimeout()."""
+        sock = Mock()
+        state = {'timeout': timeout}
+        sock.gettimeout.side_effect = lambda: state['timeout']
+        sock.settimeout.side_effect = lambda value: state.update(timeout=value)
+        return sock
+
     def test_udp_read_timeout_restores_the_replacement_socket(self):
         with patch.object(UDPTransport, '_open'):
             transport = UDPTransport('127.0.0.1:11045')
-        sock = transport.socket = Mock()
-        sock.gettimeout.return_value = 60
+        sock = transport.socket = self._timed_socket(60)
         sock.recv.side_effect = socket.timeout
 
         def close():
@@ -176,7 +185,64 @@ class TestConfirmationLayout(unittest.TestCase):
                     transport._read()
         sock.settimeout.assert_called_once_with(180)
         self.assertIs(transport.socket, fresh)
-        fresh.settimeout.assert_called_with(60)
+        # The replacement inherits the raised timeout, then gets the original.
+        self.assertEqual(fresh.settimeout.call_args_list, [call(180), call(60)])
+
+    def test_udp_failed_reopen_keeps_the_emulator_error(self):
+        with patch.object(UDPTransport, '_open'):
+            transport = UDPTransport('127.0.0.1:11045')
+        sock = transport.socket = self._timed_socket(60)
+        # DebugLinkState (102) announcing 200 bytes; the rest never arrives.
+        sock.recv.side_effect = [b'?##\x00\x66\x00\x00\x00\xc8' + bytes(55),
+                                 socket.timeout]
+
+        def close():
+            sock.settimeout.side_effect = OSError(9, 'Bad file descriptor')
+
+        sock.close.side_effect = close
+        failure = OSError(24, 'Too many open files')
+        with patch.object(UDPTransport, '_open', side_effect=failure):
+            with self.assertRaisesRegex(
+                    EmulatorNotResponding,
+                    '^Timed out waiting for emulator response') as raised:
+                with transport.minimum_read_timeout(180):
+                    with transport.limit_io_until(time.monotonic() + 100):
+                        transport._read()
+        self.assertIs(raised.exception.__cause__, failure)
+        self.assertEqual(transport.buffer, b'')
+        self.assertIsNone(transport.socket)
+        sock.close.assert_called_once_with()
+        transport._close()  # a later close must not fail on the lost socket
+
+    def test_udp_replacement_connects_before_the_old_socket_closes(self):
+        # Freed first, the old port can be handed straight to the replacement,
+        # and the abandoned reply's late datagrams then reach the next read.
+        with patch.object(UDPTransport, '_open'):
+            transport = UDPTransport('127.0.0.1:11045')
+        sock = transport.socket = self._timed_socket(60)
+        sock.recv.side_effect = socket.timeout
+        events = []
+        sock.close.side_effect = lambda: events.append('close old')
+        fresh = Mock()
+        fresh.connect.side_effect = lambda address: events.append('connect new')
+        with patch.object(socket, 'socket', return_value=fresh):
+            with self.assertRaises(EmulatorNotResponding):
+                transport._read()
+        self.assertEqual(events, ['connect new', 'close old'])
+        self.assertIs(transport.socket, fresh)
+
+    def test_udp_inner_deadline_shortens_then_restores_the_outer(self):
+        with patch.object(UDPTransport, '_open'):
+            transport = UDPTransport('127.0.0.1:11045')
+        transport.socket = self._timed_socket(60)
+        seen = []
+        with transport.limit_io_until(9.0):
+            seen.append(transport._deadline)
+            with transport.limit_io_until(5.0):
+                seen.append(transport._deadline)
+            seen.append(transport._deadline)
+        seen.append(transport._deadline)
+        self.assertEqual(seen, [9.0, 5.0, 9.0, None])
 
     @patch('keepkeylib.transport_udp.time')
     def test_udp_reply_abandoned_at_the_deadline_does_not_prefix_the_next(
