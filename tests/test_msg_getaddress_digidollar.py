@@ -20,6 +20,7 @@ digidollar set returns it for DigiByte m/86'/20'/account'/{0,1}/index only.
 """
 
 import unittest
+from unittest import mock
 
 import common
 import keepkeylib.ckd_public as bip32
@@ -78,6 +79,29 @@ def taproot_program(address, hrp='dgb'):
     return bytes(program)
 
 
+def _bech32m(hrp, data):
+    """Encode 5-bit `data` with a bech32m checksum (BIP-350), to build
+    vectors the decoder must refuse for reasons other than the checksum."""
+    expanded = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+    poly = _polymod(expanded + data + [0] * 6) ^ BECH32M_CONST
+    check = [(poly >> 5 * (5 - i)) & 31 for i in range(6)]
+    return hrp + '1' + ''.join(BECH32[d] for d in data + check)
+
+
+def _to_5bit(program):
+    acc = bits = 0
+    out = []
+    for byte in program:
+        acc = (acc << 8) | byte
+        bits += 8
+        while bits >= 5:
+            bits -= 5
+            out.append((acc >> bits) & 31)
+    if bits:
+        out.append((acc << (5 - bits)) & 31)
+    return out
+
+
 def dd_address(program):
     payload = b'\x52\x85' + program
     return b58encode(payload + btc_hash(payload)[:4])
@@ -114,18 +138,40 @@ class TestMsgGetaddressDigidollar(common.KeepKeyTest):
                     'btc' + VECTOR_TAPROOT[3:]):
             with self.assertRaises(ValueError):
                 taproot_program(bad)
+        # Valid checksums, refused for what they encode.
+        program = taproot_program(VECTOR_TAPROOT)
+        data = _to_5bit(program)
+        self.assertEqual(_bech32m('dgb', [1] + data), VECTOR_TAPROOT)
+        padded = data[:-1] + [data[-1] | 1]
+        for bad, reason in (
+                (_bech32m('dgb', [2] + data), 'not witness version 1'),
+                (_bech32m('dgb', [1] + padded), 'bad padding'),
+                (_bech32m('dgb', [1] + _to_5bit(program[:31])),
+                 'not 32 bytes')):
+            with self.assertRaisesRegex(ValueError, reason):
+                taproot_program(bad)
 
     def test_client_requires_the_capability(self):
         """Firmware without capability 40 would ignore the flag and answer
-        with the dgb1p address: the client refuses to ask it."""
+        with the dgb1p address: the client refuses to ask it, sending
+        nothing. The wire values are pinned: capabilities 40 and 41, and the
+        flag as GetAddress field 6."""
+        self.assertEqual(proto.Features.CAPABILITY_DIGIDOLLAR_ADDRESS, 40)
+        self.assertEqual(proto.Features.CAPABILITY_DIGIDOLLAR_TRANSFER, 41)
+        self.assertEqual(
+            proto.GetAddress(digidollar=True).SerializeToString(), b'\x30\x01')
         caps = self.client.features.capabilities
         saved = list(caps)
         del caps[:]
         caps.extend(c for c in saved
                     if c != proto.Features.CAPABILITY_DIGIDOLLAR_ADDRESS)
         try:
-            with self.assertRaises(RuntimeError):
-                self._get(parse_path(VECTOR_PATH))
+            with mock.patch.object(self.client, 'call') as call:
+                with self.assertRaisesRegex(
+                        RuntimeError,
+                        '^Firmware does not support DigiDollar addresses$'):
+                    self._get(parse_path(VECTOR_PATH))
+            self.assertFalse(call.called)
         finally:
             del caps[:]
             caps.extend(saved)

@@ -56,6 +56,7 @@ import unittest
 from binascii import hexlify, unhexlify
 
 import common
+import oled_text
 import keepkeylib.messages_pb2 as proto
 import keepkeylib.types_pb2 as proto_types
 from keepkeylib.client import CallException
@@ -208,9 +209,10 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
         self.client.set_tx_api(TxApiDigiByte)
 
     def _sign(self, inputs, outputs, tx_api=None, version=DD_TRANSFER_VERSION,
-              decline=None, screens=None, debug_processor=None):
+              decline=None, screens=None, debug_processor=None, frames=None):
         """Sign a transfer, pressing no on the `decline` screen; returns
-        (screens, serialized tx). Pass `screens` to keep them on a refusal."""
+        (screens, serialized tx). Pass `screens` to keep them on a refusal,
+        and `frames` to keep each screen's framebuffer."""
         if tx_api is not None:
             self.client.set_tx_api(tx_api)
         if screens is None:
@@ -219,6 +221,8 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
 
         def record(msg):
             screens.append((msg.code, self.client.debug.read_confirm_text()))
+            if frames is not None:
+                frames.append(self.client._read_oled_after_settle())
             if msg.code == decline:
                 self.client.debug.press_no()
                 return proto.ButtonAck()
@@ -302,8 +306,8 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
     @staticmethod
     def _record(*cents):
         body = b'\x02DD\x01\x02'
-        for c in cents:  # minimal CScriptNum pushes
-            n = c.to_bytes(c.bit_length() // 8 + 1, 'little')
+        for c in cents:  # minimal CScriptNum pushes: zero is empty
+            n = c.to_bytes(c.bit_length() // 8 + 1, 'little') if c else b''
             body += bytes([len(n)]) + n
         return proto_types.TxOutputType(
             amount=0, script_type=proto_types.PAYTOOPRETURN,
@@ -329,12 +333,24 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
         return screens
 
     def test_transfer_with_change(self):
-        """T3: $3.00 of T1's $10.00 to node B, $7.00 back to the wallet."""
+        """T3: $3.00 of T1's $10.00 to node B, $7.00 back to the wallet. The
+        payee screen shows the whole address. Declining the last screen
+        cancels and ends the signer; the same transfer then signs."""
         self._transfer()
-        screens, raw = self._sign(self._inputs(), [
-            self._payee(), self._change("86'/20'/0'/1/0", 0),
-            self._change("86'/20'/0'/1/1", 490000000), self._record(300, 700)])
-        self.assertEqual(screens, self._screens('$3.00', '$7.00', '4.9 DGB'))
+        outputs = [self._payee(), self._change("86'/20'/0'/1/0", 0),
+                   self._change("86'/20'/0'/1/1", 490000000),
+                   self._record(300, 700)]
+        expected = self._screens('$3.00', '$7.00', '4.9 DGB')
+        screens = []
+        self._assert_sign_refused(
+            self._inputs(), outputs, 'Signing cancelled by user.',
+            code=proto_types.Failure_ActionCancelled,
+            decline=proto_types.ButtonRequest_SignTx, screens=screens)
+        self.assertEqual(screens, expected)
+        frames = []
+        screens, raw = self._sign(self._inputs(), outputs, frames=frames)
+        self.assertEqual(screens, expected)
+        self.assertTrue(oled_text.shows_address(frames[0], NODE_B))
         self._assert_signed(raw, T3_HEX, 2)
         self.assertIn(b'\x51\x20' + NODE_B_KEY, raw)
 
@@ -370,29 +386,37 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
 
     def test_fee_over_threshold(self):
         """A fee above the usual rate plus Core's 0.1 DGB floor is warned
-        about after the change screens and before the last screen, and
-        declining it stops the transfer. Outside a transfer there is no
-        floor: a 0.01 DGB fee is warned about."""
+        about, naming that floor, after the change screens and before the
+        last screen, and declining it stops the transfer. Outside a transfer
+        there is no floor: a 0.01 DGB fee is warned about with the usual
+        text."""
         self._transfer()
         outputs = [self._payee(), self._change("86'/20'/0'/1/0", 0),
                    self._change("86'/20'/0'/1/1", 480000000),
                    self._record(300, 700)]
         fee = proto_types.ButtonRequest_FeeOverThreshold
-        warning = ('Confirm Fee', 'Really spend %s on fees? Except in times of '
-                   'high network congestion, fees should be less than 500 '
-                   'sat/byte.')
+        warning = 'Really spend %s on fees? %s500 sat/byte.'
+        floor = ('DigiDollar transfer fees should be less than 0.1 DGB '
+                 'plus ')
+        usual = ('Except in times of high network congestion, fees should '
+                 'be less than ')
         screens, _ = self._sign(self._inputs(), outputs)
         expected = self._screens('$3.00', '$7.00', '4.8 DGB', fee='0.2 DGB')
-        expected.insert(3, (fee, (warning[0], warning[1] % '0.2 DGB')))
+        expected.insert(3, (fee, ('Confirm Fee', warning % ('0.2 DGB',
+                                                             floor))))
         self.assertEqual(screens, expected)
         cancelled = 'Fee over threshold. Signing cancelled.'
         self._assert_sign_refused(
             self._inputs(), outputs, cancelled,
             code=proto_types.Failure_ActionCancelled, decline=fee)
+        screens = []
         self._assert_sign_refused(
             [self._input("86'/20'/0'/0/1", T2, 1, 500000000)],
             [self._payee(DGB_PAYEE, 499000000)], cancelled,
-            code=proto_types.Failure_ActionCancelled, version=2, decline=fee)
+            code=proto_types.Failure_ActionCancelled, version=2, decline=fee,
+            screens=screens)
+        self.assertEqual(screens[-1],
+                         (fee, ('Confirm Fee', warning % ('0.01 DGB', usual))))
 
     def _variant(self, txid, mutate):
         """T1 changed by `mutate`, under the txid of its own bytes unless
@@ -408,7 +432,8 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
 
         class Api(TxApiInsight):
             def fetch_json(self, url, resource, resourceid):
-                assert resourceid in (data['txid'], T2), resourceid
+                if resourceid not in (data['txid'], T2):
+                    raise AssertionError(resourceid)
                 if resourceid == T2:
                     return TxApiDigiByte.fetch_json(url, resource, resourceid)
                 return copy.deepcopy(data)
@@ -451,10 +476,14 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
                      self._input("86'/20'/0'/0/1", T2, 1, 500000000)],
                     outputs, message, api)
         with self.subTest('a DigiByte output spent as a carrier'):
+            # T3's output 2 is its 4.9 DGB change, claimed here as a
+            # zero-value carrier from a transfer.
             self._assert_sign_refused(
-                [self._input("86'/20'/0'/0/0", T1, 0, 0),
-                 self._input("86'/20'/0'/0/1", T2, 1, 0)],
-                outputs, 'DigiDollar input not proven', TxApiDigiByte)
+                [self._input("86'/20'/0'/1/0", T3, 1, 0),
+                 self._input("86'/20'/0'/1/1", T3, 2, 0)],
+                [self._payee(), self._record(700)],
+                'Input amount does not match prevout', TxApiDigiByte,
+                code=proto_types.Failure_SyntaxError)
         with self.subTest('one input proves nothing'):
             self._assert_sign_refused(
                 [self._input("86'/20'/0'/0/0", T1, 0, 0)],
@@ -520,36 +549,67 @@ class TestMsgSigntxDigidollar(common.KeepKeyTest):
     def test_outputs_changed_after_review_are_refused(self):
         """Phase 2 sends the outputs again to be serialized. A record (or any
         output) that differs from the reviewed one would give a transaction
-        whose outputs are not the ones signed: refused before any witness."""
+        whose outputs are not the ones signed: refused before any witness.
+        A payee that no longer compiles is refused the same way, with the
+        compile error."""
         self._transfer()
         outputs = [self._payee(), self._change("86'/20'/0'/1/0", 0),
                    self._change("86'/20'/0'/1/1", 490000000),
                    self._record(300, 700)]
-        changed = self._record(700, 300)
-        seen = []
+        # NODE_B with its last character changed: a bad checksum.
+        bad_payee = self._payee(NODE_B[:-1] + ('M' if NODE_B[-1] != 'M'
+                                               else 'N'))
+        cases = [
+            ('record changed', 3, self._record(700, 300),
+             proto_types.Failure_SyntaxError,
+             'Transaction has changed during signing'),
+            ('payee does not compile', 0, bad_payee,
+             proto_types.Failure_Other, 'Failed to compile output'),
+        ]
+        for name, changed_index, changed, code, message in cases:
+            with self.subTest(name):
+                seen = []
+                requests = []
 
-        def replay(req, msg):
-            if req.details.tx_hash or req.request_type != proto_types.TXOUTPUT:
-                return msg
-            index = req.details.request_index
-            seen.append(index)
-            if index == 3 and seen.count(3) == 2:
-                msg.outputs[0].CopyFrom(changed)
-            return msg
+                def replay(req, msg):
+                    # Every request, before filtering: none may carry a
+                    # signature or a witness.
+                    requests.append(req)
+                    if (req.details.tx_hash or
+                            req.request_type != proto_types.TXOUTPUT):
+                        return msg
+                    index = req.details.request_index
+                    seen.append(index)
+                    if index == changed_index and seen.count(index) == 2:
+                        msg.outputs[0].CopyFrom(changed)
+                    return msg
 
-        self._assert_sign_refused(
-            self._inputs(), outputs, 'Transaction has changed during signing',
-            code=proto_types.Failure_SyntaxError, debug_processor=replay)
-        self.assertEqual(seen, [0, 1, 2, 3, 0, 1, 2, 3])
+                self._assert_sign_refused(
+                    self._inputs(), outputs, message, code=code,
+                    debug_processor=replay)
+                self.assertEqual(seen, [0, 1, 2, 3] + list(
+                    range(changed_index + 1)))
+                for req in requests:
+                    self.assertFalse(req.serialized.HasField('signature'))
+                    self.assertFalse(
+                        req.serialized.HasField('signature_index'))
+                # The changed output was the last request answered: the
+                # Failure came straight back for it.
+                last = requests[-1]
+                self.assertEqual(last.request_type, proto_types.TXOUTPUT)
+                self.assertFalse(last.details.tx_hash)
+                self.assertEqual(last.details.request_index, changed_index)
         # Control: replaying the reviewed outputs signs T3.
         _, raw = self._sign(self._inputs(), outputs, debug_processor=lambda r, m: m)
         self._assert_signed(raw, T3_HEX, 2)
 
     def test_fee_threshold_counts_digidollar_outputs(self):
-        """T3's weight is 1104 (Core: vsize 276), its DD payee and record
-        included, so the warning starts above 1104 * 500000 / 4000 sat plus
-        the 0.1 DGB floor, 10,138,000 sat: that fee is not warned about, one
-        satoshi more is."""
+        """The firmware estimates T3's weight as 1104 (the mined T3 weighs
+        1102, vsize 276), its DD payee and record included, so the warning
+        starts above 1104 * 500000 / 4000 sat plus the 0.1 DGB floor,
+        10,138,000 sat. The transactions signed here are T3 with less DGB
+        change: a fee of 10,138,000 sat is not warned about, one satoshi more
+        is."""
         self._transfer()
         fee = proto_types.ButtonRequest_FeeOverThreshold
         for change, warned in ((500000000 - 10138000, False),
