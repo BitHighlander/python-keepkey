@@ -1162,7 +1162,8 @@ SECTIONS = [
      'no smaller human unit to scale to); values at or above 1 gwei show 18-decimal-scaled ETH (or '
      'the chain-native ticker on other EVM chains). Some tests below use small conformance-vector '
      'amounts (e.g. 10 wei) for deterministic-signature pinning — their OLED frames legitimately '
-     'show raw "Wei", not a display bug.',
+     'show raw "Wei", not a display bug. From 7.17, E25-E31 cover NEAR 1Click orders on every '
+     'source chain (UTXO, EVM, Solana, TRON, TON and XRP), not only Ethereum.',
      [
          'ETH TRANSFER: Show "Send X ETH to 0x..." -> show gas -> confirm -> sign with secp256k1',
          'ERC-20: Decode transfer(to,amount) from contract data -> show token name + amount',
@@ -3705,6 +3706,8 @@ _DEVICE_ROWS = (
     ('E26', 'test_msg_near_swap', 'test_deposits',
      'Match the signed deposit',
      'A payment equal to the signed deposit replaces its output page; each proof is used once.'),
+    ('E27', 'test_msg_near_swap', 'test_wrong_recipient',
+     'Change the recipient', 'A different recipient must never get the deposit label.'),
     ('E28', 'test_msg_near_swap', 'test_different_amount',
      'Change the deposit amount',
      'A different amount to the deposit is refused before signing, and the device says why.'),
@@ -3717,8 +3720,6 @@ _DEVICE_ROWS = (
     ('E31', 'test_msg_near_swap', 'test_other_moves',
      'Send data to the deposit',
      'A request with data sent to the deposit is refused before signing.'),
-    ('E27', 'test_msg_near_swap', 'test_wrong_recipient',
-     'Change the recipient', 'A different recipient must never get the deposit label.'),
     ('L12', 'test_msg_bitcoin_only_variant', 'test_near_swap_has_no_capability_or_handler',
      'Keep 1Click out of Bitcoin-only firmware',
      'The device omits the capability and rejects the operation as unknown.'),

@@ -124,6 +124,10 @@ class TestSolanaTwoStep(relay.SchemaReview):
     def test_certified_relay_deposit(self):
         original = self._deposit(INITIAL)
         challenge, shown = self._start(original)
+        self._assertCertifiedDeposit(shown)
+        self._approve(self._finish(challenge, self._deposit(REFRESHED)), original)
+
+    def _assertCertifiedDeposit(self, shown):
         self.assertShows(shown, "LIMITS", "Network fee up to 0.000005000 SOL")
         self.assertShows(shown, "AMOUNT", "0.996374000 SOL")
         self.assertShows(shown, "VAULT", b58encode(VAULT))
@@ -131,7 +135,6 @@ class TestSolanaTwoStep(relay.SchemaReview):
             shown, "KEEPKEY CLEARSIGN",
             "Described by KeepKey Vault A9531B9D\ncertified by KeepKey"),
             len(shown) - 1)
-        self._approve(self._finish(challenge, self._deposit(REFRESHED)), original)
 
     def test_unchanged_blockhash_consumes_review(self):
         original = self._transfer(INITIAL)
@@ -192,5 +195,5 @@ class TestSolanaTwoStep(relay.SchemaReview):
         self._near_order('eth-zec')
         original = self._deposit(INITIAL)
         challenge, shown = self._start(original)
-        self.assertShows(shown, "AMOUNT", "0.996374000 SOL")
+        self._assertCertifiedDeposit(shown)
         self._approve(self._finish(challenge, self._deposit(REFRESHED)), original)

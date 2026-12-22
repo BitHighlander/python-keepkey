@@ -58,7 +58,7 @@ def deposit_pages(name):
 
 
 REFUSAL = (t.Failure_ActionCancelled, 'Refused: not the signed 1Click payment')
-REFUSED = ("Not the signed order's coin or amount, or a second payment. "
+REFUSED = ('This request does not match the signed 1Click order. '
            'Nothing is signed.')
 
 
@@ -165,6 +165,31 @@ class TestNearSwap(common.KeepKeyTest):
         msg = payment(source, path, dict(q, amount=str(amount)))
         return lambda: self.client.call(msg)
 
+    def assertSigned(self, source, result):
+        # The signer's terminal reply carries its whole signature.
+        if source in COINS:
+            signatures, serialized = result
+            self.assertTrue(serialized)
+            self.assertTrue(signatures and all(signatures))
+            return
+        kind = {'xrp': 'RippleSignedTx', 'trx': 'TronSignedTx',
+                'usdttrx': 'TronSignedTx', 'ton': 'TonSignedTx',
+                'sol': 'SolanaSignedTx', 'usdcsol': 'SolanaSignedTx'}.get(
+                    source, 'EthereumTxRequest')
+        self.assertEqual(type(result).__name__, kind)
+        if kind == 'EthereumTxRequest':
+            self.assertTrue(result.HasField('signature_v'))
+            self.assertEqual((len(result.signature_r), len(result.signature_s)),
+                             (32, 32))
+        elif kind == 'RippleSignedTx':
+            sig = result.signature  # DER: SEQUENCE of two INTEGERs
+            self.assertTrue(len(sig) >= 8 and sig[0] == 0x30 and
+                            sig[1] + 2 == len(sig), sig.hex())
+            self.assertTrue(result.serialized_tx)
+        else:
+            self.assertEqual(len(result.signature),
+                             65 if kind == 'TronSignedTx' else 64)
+
     def test_deposits(self):
         # Sign once per source asset, including tokens absent from the device table.
         sources = {name.split('-')[0]: name for name in ORDERS}
@@ -176,8 +201,10 @@ class TestNearSwap(common.KeepKeyTest):
                 sign = self.signer(name)
                 baseline, result = self.capture(sign)
                 self.assertTrue(baseline)
+                self.assertSigned(source, result)
                 self.load(order)
                 pages, signed = self.capture(sign)
+                self.assertSigned(source, signed)
                 self.assertEqual(signed, result)
                 expected = deposit_pages(name)
                 start = pages.index(expected[0])
@@ -234,7 +261,8 @@ class TestNearSwap(common.KeepKeyTest):
     def test_different_asset(self):
         # The order's amount in another asset of its chain, to its deposit, is
         # refused: a token for a coin order and the coin for a token order,
-        # even one whose token the device cannot name (USDT on TON).
+        # even a token whose payment key the device does not know (USDT on
+        # TON).
         usdc = ORDERS['usdceth-zec']['terms']['originAsset']
         for name, source in (('eth-zec', 'usdceth'), ('usdceth-zec', 'eth'),
                              ('sol-zec', 'usdcsol'), ('usdcsol-eth', 'sol'),
