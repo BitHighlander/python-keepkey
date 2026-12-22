@@ -27,7 +27,7 @@ class TestNearSwapOrderClient(unittest.TestCase):
         result = client.near_swap_order(PROOF, SIGNATURE, [-44, -60, 0x80000000, 0, 0],
                                         None, [1] * 8)
         self.assertIsInstance(result, proto.Success)
-        msg = client.call.call_args.args[0]
+        msg = client.call.call_args[0][0]  # Python 3.6: no .args
         self.assertEqual((1, PROOF, SIGNATURE), (msg.version, msg.quote_projection,
                                                  msg.manager_signature))
         self.assertEqual([0x8000002c, 0x8000003c, 0x80000000, 0, 0],
