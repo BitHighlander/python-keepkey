@@ -18,11 +18,14 @@
 #
 # The script has been modified for KeepKey Device.
 
+import socket
 import unittest
+from contextlib import ExitStack
 from itertools import cycle
 from unittest.mock import Mock, call, patch
 
 import common
+from emulator_endpoints import is_owned_endpoint, owned_endpoint
 
 from keepkeylib import messages_pb2 as proto
 from keepkeylib.client import DebugLinkMixin
@@ -53,6 +56,28 @@ class TestConfirmationLayout(unittest.TestCase):
             self.client.debug.read_layout.side_effect = cycle(frames)
             with self.assertRaisesRegex(RuntimeError, 'OLED confirmation did not settle'):
                 self.client._read_oled_after_settle()
+
+    @patch('keepkeylib.client.time')
+    def test_a_frame_read_after_the_deadline_is_not_accepted(self, clock):
+        frame = b'a' * 2048
+        now = [0.0]
+        clock.monotonic.side_effect = lambda: now[0]
+
+        def read_layout():
+            if self.client.debug.read_layout.call_count == 3:
+                now[0] = 2.01  # the third matching frame lands too late
+            return frame
+
+        self.client.debug.read_layout.side_effect = read_layout
+        with self.assertRaisesRegex(RuntimeError, 'OLED confirmation did not settle'):
+            self.client._read_oled_after_settle()
+        self.assertEqual(self.client.debug.read_layout.call_count, 3)
+
+    def test_confirmation_without_a_debug_link_is_refused(self):
+        self.client.debug = None
+        with self.assertRaisesRegex(
+                RuntimeError, '^OLED confirmation requires a debug link$'):
+            self.client._read_oled_after_settle()
 
     @patch('keepkeylib.client.SCREENSHOT', True)
     def test_capture_reuses_the_settled_frame_before_pressing(self):
@@ -92,14 +117,107 @@ class TestConfirmationLayout(unittest.TestCase):
             return b'?##\x00\x66\x00\x00\x08\x00' + bytes(size - 9)
 
         sock.recv.side_effect = first_packet
-        with patch('keepkeylib.transport_udp.time', clock):
+        fresh = Mock()
+
+        def reopen():
+            transport.socket = fresh
+
+        with patch('keepkeylib.transport_udp.time', clock), \
+                patch.object(UDPTransport, '_open', side_effect=reopen):
             with self.assertRaises(EmulatorNotResponding):
                 self.client._read_oled_after_settle()
         sock.recv.assert_called_once_with(64)
+        sock.close.assert_called_once_with()
         self.assertEqual(transport.buffer, b'')
         self.assertIn(call(2.0), sock.settimeout.call_args_list)
-        sock.settimeout.assert_called_with(60)
+        self.assertIs(transport.socket, fresh)
+        fresh.settimeout.assert_called_with(60)
 
+    @patch('keepkeylib.transport_udp.time')
+    def test_udp_deadline_timeout_restores_nested_deadlines(self, clock):
+        with patch.object(UDPTransport, '_open'):
+            transport = UDPTransport('127.0.0.1:11045')
+        sock = transport.socket = Mock()
+        sock.gettimeout.return_value = 60
+        sock.recv.side_effect = socket.timeout
+        clock.monotonic.return_value = 0.0
+        with transport.limit_io_until(5.0):
+            with transport.limit_io_until(9.0):
+                self.assertEqual(transport._deadline, 5.0)
+                with self.assertRaisesRegex(
+                        EmulatorNotResponding,
+                        '^Timed out waiting for emulator response'):
+                    transport._raw_read(1)
+                sock.settimeout.assert_called_with(5.0)
+            self.assertEqual(transport._deadline, 5.0)
+            sock.settimeout.assert_called_with(60)
+        self.assertIsNone(transport._deadline)
+
+    def test_udp_read_timeout_restores_the_replacement_socket(self):
+        with patch.object(UDPTransport, '_open'):
+            transport = UDPTransport('127.0.0.1:11045')
+        sock = transport.socket = Mock()
+        sock.gettimeout.return_value = 60
+        sock.recv.side_effect = socket.timeout
+
+        def close():
+            sock.settimeout.side_effect = OSError(9, 'Bad file descriptor')
+
+        sock.close.side_effect = close
+        fresh = Mock()
+
+        def reopen():
+            transport.socket = fresh
+
+        with patch.object(UDPTransport, '_open', side_effect=reopen):
+            with self.assertRaisesRegex(EmulatorNotResponding,
+                                        '^No response from the emulator'):
+                with transport.minimum_read_timeout(180):
+                    transport._read()
+        sock.settimeout.assert_called_once_with(180)
+        self.assertIs(transport.socket, fresh)
+        fresh.settimeout.assert_called_with(60)
+
+    @patch('keepkeylib.transport_udp.time')
+    def test_udp_reply_abandoned_at_the_deadline_does_not_prefix_the_next(
+            self, clock):
+        emulator = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(emulator.close)
+        emulator.bind(('127.0.0.1', 0))
+        emulator.settimeout(5)
+        leases = ExitStack()
+        self.addCleanup(leases.close)
+        leases.enter_context(owned_endpoint(emulator.getsockname()))
+        transport = UDPTransport('127.0.0.1:%d' % emulator.getsockname()[1])
+        self.addCleanup(transport._close)
+        transport.socket.settimeout(5)
+
+        def request():
+            transport._write(b'\0' * 8, None)
+            _, sender = emulator.recvfrom(64)
+            if not is_owned_endpoint(sender):
+                leases.enter_context(owned_endpoint(sender))
+            return sender
+
+        def reply(sender, packet):
+            # Like the emulator: answer the sender of the latest request.
+            emulator.sendto(packet.ljust(64, b'\0'), sender)
+
+        clock.monotonic.return_value = 0.0
+        sender = request()
+        # DebugLinkState (102) announcing 200 bytes. The whole reply is
+        # queued, but the deadline expires after its first packet is read.
+        reply(sender, b'?##\x00\x66\x00\x00\x00\xc8')
+        for _ in range(3):
+            reply(sender, b'?')
+        clock.monotonic.side_effect = [0.0, 1.0]
+        with transport.limit_io_until(0.5):
+            with self.assertRaises(EmulatorNotResponding):
+                transport._read()
+        clock.monotonic.side_effect = None
+        reply(request(), b'?##\x00\x02\x00\x00\x00\x00')  # Success, no body
+        self.assertEqual(transport._read(), (2, b''))
+        self.assertEqual(transport.socket.gettimeout(), 5)
 
 class TestDebugLink(common.KeepKeyTest):
 

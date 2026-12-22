@@ -73,7 +73,8 @@ class UDPTransport(Transport):
         try:
             yield
         finally:
-            sock.settimeout(previous)
+            # A timed-out read replaces the socket; restore the current one.
+            self.socket.settimeout(previous)
 
     @contextmanager
     def limit_io_until(self, deadline):
@@ -97,6 +98,13 @@ class UDPTransport(Transport):
         timeout = self.socket.gettimeout()
         if timeout is None or remaining < timeout:
             self.socket.settimeout(remaining)
+
+    def _reopen(self):
+        timeout = self.socket.gettimeout()
+        self.socket.close()
+        self._open()
+        self.socket.settimeout(timeout)
+        self.buffer = b''
 
     def _close(self):
         self.socket.close()
@@ -123,8 +131,10 @@ class UDPTransport(Transport):
             # instead of collapsing it to None. Listed first because on
             # Python 3 the handler below would otherwise catch it: IOError,
             # OSError and socket.error are one class. A reply cut off by a
-            # deadline must not prefix the next one.
-            self.buffer = b''
+            # deadline must not prefix the next one: drop what was read and
+            # replace the socket, so datagrams of the abandoned reply that are
+            # queued or still in flight never reach the next read.
+            self._reopen()
             raise
         except socket.error:
             print("Failed to read from device")
