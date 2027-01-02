@@ -37,9 +37,13 @@ CALLS = {
     "safeTransferFrom": (call("42842e0e", A, B, 7), "NFT transfer",
                          [A, B, "Token ID: 7"]),
     "increaseAllowance": (call("39509351", A, 9), "Raise allowance",
-                          [A, "base units: 9"]),
+                          [A, "9 base units", "unknown token"]),
+    "increaseApproval": (call("d73dd623", A, 9), "Raise allowance",
+                         [A, "9 base units", "unknown token"]),
+    "decreaseApproval": (call("66188463", A, 9), "Lower allowance",
+                         [A, "9 base units", "unknown token"]),
     "decreaseAllowance": (call("a457c2d7", A, 9), "Lower allowance",
-                          [A, "base units: 9"]),
+                          [A, "9 base units", "unknown token"]),
 }
 
 
@@ -87,6 +91,8 @@ class TestMsgEthereumTokenCalls(common.KeepKeyTest):
                   "grant all": "Send the approval change from your wallet",
                   "revoke all": "Send the approval change from your wallet",
                   "increaseAllowance": "Send the approval change from your wallet",
+                  "increaseApproval": "Send the approval change from your wallet",
+                  "decreaseApproval": "Send the approval change from your wallet",
                   "decreaseAllowance": "Send the approval change from your wallet",
                   "transfer": "Send the tokens from your wallet",
                   "transferFrom": "Send the request from your wallet",
@@ -129,9 +135,9 @@ class TestMsgEthereumTokenCalls(common.KeepKeyTest):
             # An allowance selector with a bad spender word is refused
             # outright, before the blind-signing gate.
             dirty = (dict(message="Malformed ERC20 approval")
-                     if name in ("approve", "increaseAllowance") else {})
+                     if name in ("approve", "increaseAllowance", "increaseApproval") else {})
             with self.subTest(name, case="short"):
-                if name in ("approve", "increaseAllowance"):
+                if name in ("approve", "increaseAllowance", "increaseApproval"):
                     self._assert_refused(
                         data[:-1],
                         message="Approval requires at least 68 initial bytes")

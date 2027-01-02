@@ -98,14 +98,7 @@ class SafeHarness(Erc7730Harness):
         self.oracle = keys.PrivateKey(word(derive(seed_from_mnemonic(self.mnemonic_abandon), PATH)))
         self.assertEqual(self.oracle.public_key.to_checksum_address(), SIGNER)
 
-    def _identity(self):
-        # The same public, TEST-certified transfer envelope exercised by
-        # scripts/emulator/test_evm_tokens_simple.py. No issuer key here.
-        root = Path(os.environ.get("KK_FIRMWARE_ROOT", Path(__file__).resolve().parents[3]))
-        fixture = root / "scripts/emulator/fixtures/evm_tokens_simple_certified.json"
-        with fixture.open() as f:
-            records = json.load(f)
-        key = records["__test_root_public_key"]
+    def _fixture_root(self, key):
         if os.getenv("KK_CLEARSIGN_TEST_ROOT") != key and not hasattr(self, "_owned"):
             # CI's main emulator trusts a different fixture root. Isolate
             # this test on its own port pair and flash image in that case.
@@ -120,9 +113,19 @@ class SafeHarness(Erc7730Harness):
             self.client = self._owned.client(self._testMethodName)
             self.setup_mnemonic_abandon()
             self.client.apply_policy("AdvancedMode", 0)
-        ack = self.client.ethereum_send_tx_metadata(
-            signed_payload=bytes.fromhex(records["prod-base-usdc-transfer"]),
-            metadata_version=3, key_id=0x81)
+
+    def _fixture_record(self, fixture, key, key_id):
+        # Public TEST-certified emulator fixtures. No issuer keys here.
+        root = Path(os.environ.get("KK_FIRMWARE_ROOT", Path(__file__).resolve().parents[3]))
+        with (root / "scripts/emulator/fixtures" / fixture).open() as f:
+            records = json.load(f)
+        self._fixture_root(records["__test_root_public_key"])
+        return self.client.ethereum_send_tx_metadata(
+            signed_payload=bytes.fromhex(records[key]), metadata_version=3, key_id=key_id)
+
+    def _identity(self):
+        ack = self._fixture_record("evm_tokens_simple_certified.json",
+                                   "prod-base-usdc-transfer", 0x81)
         self.assertEqual((ack.classification, ack.display_summary), (1, "Token identity"))
 
     def _walk(self, start, **kw):
@@ -338,17 +341,19 @@ class TestSafeReview(SafeHarness, common.KeepKeyTest):
         self._review(document(b"", SAFE, value=5), 8, "5 Wei", SAFE)
 
     def test_approve_and_allowances(self):
-        for method in ("approve", "increaseApproval", "increaseAllowance", "decreaseAllowance"):
+        for method in ("approve", "increaseApproval", "increaseAllowance",
+                       "decreaseApproval", "decreaseAllowance"):
             for n in (1500000, 2**255 - 1, 2**255, MAX):
                 with self.subTest(method=method, n=n):
                     data = call(method + "(address,uint256)", PERSON, n)
                     self._identity()
                     label = {"approve": "Approve", "increaseApproval": "Raise allowance by",
                              "increaseAllowance": "Raise allowance by",
+                             "decreaseApproval": "Lower allowance by",
                              "decreaseAllowance": "Lower allowance by"}[method]
                     pages = self._review(document(data), 11, PERSON, USDC, label)
                     text = pages[1][1]
-                    if n >= 2**255 and method != "decreaseAllowance":
+                    if n >= 2**255 and not method.startswith("decrease"):
                         self.assertIn("UNLIMITED", text)
                         self.assertIn("Allow %s to spend ALL the Safe's USDC" % PERSON, text)
                     else:
@@ -459,9 +464,11 @@ class TestSafeReview(SafeHarness, common.KeepKeyTest):
         self._unknown(document(data, factory, operation=1), data, factory)
 
     def _unknown(self, doc, data, target, actor=SAFE, budget=13):
-        pages = self._review(doc, budget, "KeepKey cannot read this action. It can take the Safe's funds.", target, _keccak(data).hex(),
+        pages = self._review(doc, budget, "NOT VERIFIED. KeepKey cannot read this action. It can take the Safe's funds.", target, _keccak(data).hex(),
                              "0x" + data[:4].hex(), "%d bytes" % len(data), actor)
         action = next(i for i, (t, _) in enumerate(pages) if t.startswith("Action "))
+        self.assertTrue(pages[action][1].startswith(
+            "NOT VERIFIED. KeepKey cannot read this action. It can take the Safe's funds.\nContract "))
         # The first screen already names the Safe this request is for.
         (self.assertNotIn if actor == SAFE else self.assertIn)("Through " + actor, pages[action][1])
         self.assertIn("0x" + _keccak(data).hex(), pages[action + 1][1])
@@ -737,6 +744,8 @@ class TestSafeExecution(SafeHarness, common.KeepKeyTest):
                 self.assertEqual([t for t, _ in pages[-4:]],
                                  ["Malformed request", "Unknown action", "Data hash", "Transaction"])
                 self.assertEqual(pages[-4][1], "This request is not well formed. Treat it as unknown.")
+                self.assertTrue(pages[-3][1].startswith(
+                    "NOT VERIFIED. KeepKey cannot read this action. It can take the Safe's funds."))
                 for text in (SAFE, "0x6a761202", "%d bytes" % len(data)):
                     self.assertIn(text, pages[-3][1])
                 self.assertIn("0x" + _keccak(data).hex(), pages[-2][1])
@@ -748,6 +757,10 @@ class TestSafeExecution(SafeHarness, common.KeepKeyTest):
                 data = good[:at] + bytes([good[at] ^ 1]) + good[at+1:]
                 pages = self._transaction(data)
                 self._titles("Unknown action", "Data hash", "Transaction")
+                self.assertEqual(pages[0][1],
+                                 "NOT VERIFIED. KeepKey cannot read this action. It can take the Safe's funds."
+                                 f"\nContract {SAFE}\nSelector 0x6a761202  {len(data)} bytes"
+                                 "\nOperation 0\nValue 0 Wei")
                 self.assertIn(_keccak(data).hex(), pages[1][1])
         # A 69th zero byte belongs to the leaf, leaving the wrapper canonical.
         extended = TRANSFER + b"\x00"
@@ -1088,7 +1101,7 @@ class TestSafeRoles(SafeHarness, common.KeepKeyTest):
                 with self.subTest(method=raw[:4].hex(), case=i):
                     pages = self._signed(document(data, INNER), 16)
                     self._titles("Safe transaction", "Action 1 of 1", "Data hash", "Sign Typed Data")
-                    self.assertIn("KeepKey cannot read this action. It can take the Safe's funds.", pages[1][1])
+                    self.assertIn("NOT VERIFIED. KeepKey cannot read this action. It can take the Safe's funds.", pages[1][1])
                     self.assertIn(_keccak(data).hex(), pages[2][1])
 
     def test_streamed_roles_in_exec(self):

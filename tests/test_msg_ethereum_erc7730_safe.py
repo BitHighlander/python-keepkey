@@ -101,7 +101,7 @@ class TestMsgEthereumErc7730Safe(Erc7730Harness, common.KeepKeyTest):
         return eth.EthereumSignTypedData(address_n=PATH, primary_type="SafeTx",
                                          metamask_v4_compat=True)
 
-    def _catalog(self, doc, missing=False):
+    def _catalog(self, doc, missing=False, payout=False):
         certified = os.getenv("KK_SAFE_CERTIFIED_FIXTURE")
         if certified:
             self.client.apply_policy("AdvancedMode", 0)
@@ -130,12 +130,16 @@ class TestMsgEthereumErc7730Safe(Erc7730Harness, common.KeepKeyTest):
         entries = [outer]
         if not missing:
             transfer = TRANSFER_DESCRIPTOR
+            if payout:
+                transfer = copy.deepcopy(transfer)
+                transfer["display"]["formats"][TRANSFER_FORMAT]["fields"][0].update(
+                    params={"recipient": True})
             if chain == 8453:
                 transfer = copy.deepcopy(transfer)
                 transfer["display"]["formats"][TRANSFER_FORMAT]["fields"][1].update(
                     format="unit", params={"decimals": 6, "base": "USDC"})
             inner = erc7730_compiler.compile_calldata(
-                transfer, TRANSFER_FORMAT, chain, USDC)
+                transfer, TRANSFER_FORMAT, chain, USDC, capabilities=EXTENDED_CAPABILITIES)
             entries.append(definition(inner))
             owner_program = erc7730_compiler.compile_calldata(
                 OWNER_DESCRIPTOR, OWNER_FORMAT, chain, ADDRESS)
@@ -158,6 +162,37 @@ class TestMsgEthereumErc7730Safe(Erc7730Harness, common.KeepKeyTest):
         if os.getenv("KK_SAFE_CERTIFIED_FIXTURE"):
             self.assertIn("Verified by KeepKey", [title for title, _ in pages])
             self.assertNotIn("Unverified data", [title for title, _ in pages])
+
+    def test_payout_receiver_is_the_safe(self):
+        from test_msg_eip712_streaming import reference_eip712_hashes, recover_signer
+        from keepkeylib import types_pb2 as types
+
+        safe = "0x" + ADDRESS.hex()
+        for to, marker in ((safe, "(this Safe)"), (RECIPIENT, "NOT this wallet"),
+                           ("0x" + "00" * 20, "zero address")):
+            data = bytes.fromhex("a9059cbb") + bytes(12) + bytes.fromhex(to[2:]) + (1500000).to_bytes(32, "big")
+            doc = safe_doc(data)
+            result = self._walk(self._start(), doc=doc, catalog=self._catalog(doc, payout=True))[0]
+            self.assertIsInstance(result, eth.EthereumTypedDataSignature, result)
+            domain, msg, digest = reference_eip712_hashes(doc)
+            self.assertEqual((result.domain_separator_hash, result.message_hash), (domain, msg))
+            self.assertEqual(recover_signer(result.signature, digest), bytes.fromhex(result.address[2:]))
+            p = self._first_pages()
+            self.assertEqual([v for k, v in p if k == "Inner field"], [
+                "Recipient:\n" + to + "\n" + marker, AMOUNT_FIELD])
+            if to != RECIPIENT:
+                for page in range(1, len(self.screens) + 1):
+                    failure = self._walk(self._start(), doc=doc, catalog=self._catalog(doc, payout=True),
+                                         cancel_button=page)[0]
+                    self.assertIsInstance(failure, proto.Failure)
+                    self.assertEqual(failure.code, types.Failure_ActionCancelled)
+                    self.assertIsInstance(self._walk(self._start(), doc=doc)[0],
+                                          eth.EthereumTypedDataSignature)
+                result = self._walk(self._start(), doc=doc,
+                                    catalog=self._catalog(doc, missing=True))[0]
+                self.assertIsInstance(result, eth.EthereumTypedDataSignature)
+                self.assertIn(("Token transfer", "Sends 1.5 USDC\nTo " + to + "\n" + marker),
+                              self._first_pages())
 
     def test_missing_inner_metadata_refuses_before_signing(self):
         # Any inner call but a whole ERC-20 transfer()/approve() (here
@@ -232,6 +267,14 @@ class TestMsgEthereumErc7730Safe(Erc7730Harness, common.KeepKeyTest):
         result = self._walk(self._start(), doc=doc, catalog=self._catalog(doc, missing=True))[0]
         self.assertIsInstance(result, eth.EthereumTypedDataSignature)
         self.assertTrue(any("Value 1 ETH" in body and RECIPIENT in body for _, body in self._first_pages()))
+
+    def test_safe_receives_native_payout(self):
+        safe = "0x" + ADDRESS.hex()
+        doc = safe_doc(b"", to=safe, value="1000000000000000000")
+        result = self._walk(self._start(), doc=doc, catalog=self._catalog(doc, missing=True))[0]
+        self.assertIsInstance(result, eth.EthereumTypedDataSignature)
+        self.assertIn("Safe call:\nTo " + safe + "\n(this Safe)\nNo data\nValue 1 ETH\nAs " + safe,
+                      [body for _, body in self._first_pages()])
 
     def test_declining_an_inner_field_signs_nothing(self):
         doc = safe_doc()
@@ -560,6 +603,12 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         erc7730.preload(self.client, self._definition(program, envelope))
         result = self._walk(start, envelope=envelope, arguments=arguments)[0]
         self.assertTrue(result.HasField("signature_r"), result)
+        # A user-loaded signer may annotate the call, but cannot remove
+        # the raw review, even with the canonical vault layout.
+        pages = self._first_pages()
+        self.assertIn(("Unverified data", "Unknown vault, asset not identified."), pages)
+        self.assertEqual(pages[-1], ("Ethereum Data Hash",
+                                     keccak256(program[38:42] + arguments).hex().upper()))
 
     def test_any_address_may_not_name_a_token_or_scale_an_amount(self):
         self._load_signer()

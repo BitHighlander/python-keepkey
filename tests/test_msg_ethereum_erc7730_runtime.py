@@ -403,6 +403,27 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
             self._field_screens(descriptor, signature, self._word(signer)),
             ["Recipient:\n" + checksummed(signer) + "\n(this wallet)"])
 
+    def test_zero_address_is_labeled_even_for_an_unmarked_field(self):
+        from keepkeylib.erc7730_compiler import EXTENDED_CAPABILITIES
+
+        sig = "pay(address destination)"
+        zero = "0x" + "00" * 20
+        for kind, params in (("raw", {}), ("addressName", {}),
+                             ("addressName", {"recipient": True})):
+            with self.subTest(kind=kind, params=params):
+                fields = [{"path": "destination", "label": "Recipient",
+                           "format": kind, "params": params}]
+                desc = {"display": {"formats": {sig: {"intent": "Pay", "fields": fields}}}}
+                program = erc7730_compiler.compile_calldata(
+                    desc, sig, 1, ADDRESS, capabilities=EXTENDED_CAPABILITIES)
+                self._certified(program, bytes(32))
+                self.assertEqual([v for t, v in self._first_pages() if t == "Signer field"],
+                                 ["Recipient:\n" + zero + "\nzero address"])
+                self._certified(program, self._word(1))
+                suffix = "\nNOT this wallet" if params else ""
+                self.assertEqual([v for t, v in self._first_pages() if t == "Signer field"],
+                                 ["Recipient:\n" + zero[:-1] + "1" + suffix])
+
     def test_containers_and_signed_constants(self):
         signature = "audit(uint256 first,uint256 second)"
         descriptor = {"display": {"formats": {signature: {
@@ -2312,6 +2333,28 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         return (self._word(to) + self._word(0) + self._word(128) +
                 self._word(operation) + self._word(len(data)) + padded)
 
+    def test_safe_swap_receiver_two_levels_down(self):
+        from keepkeylib.signed_metadata import keccak256
+        target = bytes.fromhex("B3ddeC0cCC5C3ba733FCdf5a15f98c95Ec5a5FdB")
+        self.assertEqual(self.ROUTER02_MULTICALL_ARGS.count(target), 1)
+        for method, marker in (("execTransactionFromModule", "(this Safe)"),
+                               ("executeNextTx", "NOT this wallet")):
+            outer = self._program(
+                method + "(address to,uint256 value,bytes data,uint8 operation)",
+                "Execute", [{"path": "data", "label": "Call", "format": "calldata",
+                             "params": {"calleePath": "to", "amountPath": "value"}}])
+            router, steps = self._router02(self.ROUTER02)
+            call = (keccak256(b"multicall(uint256,bytes[])")[:4] +
+                    self.ROUTER02_MULTICALL_ARGS.replace(target, ADDRESS))
+            result, baseline = self._signed_with(
+                outer, [router] + steps, self._exec_of(self.ROUTER02, call))
+            self.assertIsInstance(result, eth.EthereumTxRequest, result)
+            self.assertEqual((result.signature_r, result.signature_s),
+                             (baseline.signature_r, baseline.signature_s))
+            self.assertEqual(self.depths, [1, 2, 2])
+            self.assertIn(("Inner field", "Recipient:\n0x" + ADDRESS.hex() + "\n" + marker),
+                          self._shown())
+
     def test_717_calls_nest_two_levels_and_no_deeper(self):
         # A Safe executing the real multicall, whose steps are level 2. A
         # Safe executing a second Safe executing it is refused at level 3,
@@ -2381,7 +2424,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
              "Signer:\n0x3Ef438C34cE51A697a24247fe033C4562C94F0Fd"),
             ("Inner field", "Threshold:\n1"),
             ("Inner field",
-             "Module:\nTo 0x0000000000000000000000000000000000000000\nNo data")])
+             "Module:\nTo 0x0000000000000000000000000000000000000000\nzero address\nNo data")])
 
     def test_717_safe_creation_with_safe_to_l2_setup_signs(self):
         # Safe{Wallet}'s own creation: setup() DELEGATECALLs SafeToL2Setup

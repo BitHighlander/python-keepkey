@@ -357,7 +357,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                 return index
         self.fail('no screen shows the %r leaf' % path)
 
-    def _assert_reference_signature(self, doc, resp):
+    def _assert_reference_signature(self, doc, resp, action=None):
         """The device's hashes AND signature match an independent encoder."""
         self.assertIsInstance(resp, eth.EthereumTypedDataSignature)
         domain, message, digest = reference_eip712_hashes(doc)
@@ -367,7 +367,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
             self.assertEqual(resp.message_hash, b'')
         else:
             self.assertEqual(resp.message_hash.hex(), message.hex())
-        self._assert_final_sign_screen('Sign ' + doc['primaryType'])
+        self._assert_final_sign_screen('Sign ' + (action or doc['primaryType']))
         self.assertEqual(len(resp.signature), 65)
         address = self.client.ethereum_get_address(PATH)
         self.assertEqual(recover_signer(resp.signature, digest).hex(),
@@ -536,7 +536,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
             },
         }
         resp = self._walk(doc)
-        self._assert_reference_signature(doc, resp)
+        self._assert_reference_signature(doc, resp, "allowance")
 
     def test_fixed_array_length_must_match_the_declared_size(self):
         """A declared dimension is part of the type string and so of typeHash.
@@ -623,7 +623,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
 
     def _screens(self):
         """(title, layout) of every screen before the final sign screen."""
-        final = self._assert_final_sign_screen('Sign PermitSingle')
+        final = self._assert_final_sign_screen('Sign allowance')
         return [layout for _, layout in self.frames[:final]]
 
     def test_permit2_reads_as_who_what_until_when(self):
@@ -634,21 +634,17 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         self.requires_release_capability("permit2-review")
         doc = self.UNISWAP_PERMIT2
         resp = self._walk(doc)
-        self._assert_reference_signature(doc, resp)
+        self._assert_reference_signature(doc, resp, "allowance")
         want = [
-            # The spender is whole, so the summary takes two pages.
-            ("PERMIT2 1/2", "Allow "
-                            "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af to "
-                            "spend UNLIMITED USDC from this"),
-            ("PERMIT2 2/2", "wallet until 2026-05-10 06:19 UTC"),
-            ("LIMITS", "Spender may take\nUNLIMITED USDC"),
-            ("LIMITS", "Allowance expires\n2026-05-10 06:19 UTC"),
-            ("LIMITS", "Signature valid until\n2026-04-10 06:49 UTC"),
-            ("TOKEN", "USDC\n0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
-            ("SPENDER", "Not identified\n"
-                        "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"),
-            ("DETAILS", "Nonce 0"),
-            ("DETAILS", "Permit2 contract on chain 1"),
+            ("UNLIMITED APPROVAL 1/3",
+             "Allow Uniswap Router 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+             "to spend UNLIMITED USDC"),
+            ("UNLIMITED APPROVAL 2/3",
+             "Token 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+            ("UNLIMITED APPROVAL 3/3", "Expires 2026-05-10 06:19:06 UTC\nNonce 0"),
+            ("PERMIT2 DETAILS 1/2", "Use signature by 2026-04-10 06:49:06 UTC\nPermit2"),
+            ("PERMIT2 DETAILS 2/2",
+             "0x000000000022D473030F116dDEE9F6B43aC78BA3\non Ethereum"),
         ]
         screens = self._screens()
         self.assertEqual(len(screens), len(want))
@@ -658,7 +654,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                 "screen %d is not titled %r" % (i, title))
             self.assertTrue(oled_text.shows(layout, body),
                             "screen %d does not show %r" % (i, body))
-        # Declining any of them, either summary page included, signs nothing.
+        # Declining any page signs nothing.
         for i in range(len(want)):
             failure = self._walk(doc, decline_at=i)
             self.assertIsInstance(failure, proto.Failure)
@@ -688,29 +684,28 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
             signed_payload=self.UR_V2_NAME, metadata_version=3, key_id=0x80)
         self.assertEqual(resp.classification, 1)  # VERIFIED
         doc = self.UNISWAP_PERMIT2
-        self._assert_reference_signature(doc, self._walk(doc))
+        self._assert_reference_signature(doc, self._walk(doc), "allowance")
         screens = self._screens()
-        self.assertEqual(len(screens), 9)
+        self.assertEqual(len(screens), 6)
         self.assertTrue(oled_text.shows(
-            screens[0], "Allow Uniswap Universal Router to spend UNLIMITED "
-                        "USDC from this wallet until 2026-05-10 06:19 UTC"))
+            screens[0], "Allow Uniswap Universal Router "
+                        "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                        "to spend UNLIMITED USDC"))
         self.assertTrue(oled_text.shows(
-            screens[5], "Uniswap Universal Router\n"
-                        "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
-        self.assertTrue(oled_text.shows(
-            screens[8], "Spender named by KeepKey Alpha 716 A9531B9D\n"
+            screens[5], "Spender named by KeepKey Alpha 716 A9531B9D\n"
                         "certified by KeepKey"))
-        # One review per record: the next request is not named.
+        # One review per record: the next request has only its device label.
         self._walk(doc)
         self.assertTrue(oled_text.shows(
-            self._screens()[6], "Not identified\n"
-                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
+            self._screens()[0], "Allow Uniswap Router "
+                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                                "to spend UNLIMITED USDC"))
 
     def test_permit2_runtime_signer_name_is_refused(self):
         """A name record is KeepKey-certified or nothing. The same body as
         UR_V2_NAME's, signed by a runtime-loaded provider, is answered
         Invalid: 7.16 acknowledged it as Verified and then never showed it.
-        The spender stays "Not identified"."""
+        The device label remains, with no provider attribution."""
         self.requires_firmware("7.17.0")
         self.requires_message("LoadClearsignSigner")
         self.requires_release_capability("permit2-review")
@@ -738,16 +733,17 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         # acknowledgement is not a display authorization. Either way the
         # device must show the unidentified spender.
         doc = self.UNISWAP_PERMIT2
-        self._assert_reference_signature(doc, self._walk(doc))
+        self._assert_reference_signature(doc, self._walk(doc), "allowance")
         self.assertTrue(oled_text.shows(
-            self._screens()[6], "Not identified\n"
-                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
+            self._screens()[0], "Allow Uniswap Router "
+                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                                "to spend UNLIMITED USDC"))
         self.assertIsNone(oled_text.find_text(
             [layout for _, layout in self.frames], "Uniswap Universal Router"))
 
     def test_permit2_name_never_outlives_a_failed_request(self):
         """A record sent ahead of a request that FAILS is gone with it: the
-        next Permit2 says "Not identified" (Copilot r1 on #919)."""
+        next Permit2 shows only its native name (Copilot r1 on #919)."""
         self.requires_firmware("7.16.0")
         self.requires_message("EthereumTxMetadata")
         self.requires_release_capability("permit2-review")
@@ -766,10 +762,11 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                          (types.Failure_ActionCancelled,
                           'Signing cancelled by user'))
         doc = self.UNISWAP_PERMIT2
-        self._assert_reference_signature(doc, self._walk(doc))
+        self._assert_reference_signature(doc, self._walk(doc), "allowance")
         self.assertTrue(oled_text.shows(
-            self._screens()[6], "Not identified\n"
-                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"))
+            self._screens()[0], "Allow Uniswap Router "
+                                "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                                "to spend UNLIMITED USDC"))
 
     def test_permit2_exact_amount_and_lookalikes(self):
         """An exact amount is shown exactly. A PermitSingle outside the Permit2
@@ -779,15 +776,16 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         self.requires_release_capability("permit2-review")
         exact = copy.deepcopy(self.UNISWAP_PERMIT2)
         exact["message"]["details"]["amount"] = "250000000"
-        self._assert_reference_signature(exact, self._walk(exact))
+        self._assert_reference_signature(exact, self._walk(exact), "allowance")
         screens = self._screens()
+        self.assertEqual(len(screens), 5)
         self.assertTrue(oled_text.shows(
-            screens[0], "Allow 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af to "
-                        "spend 250 USDC from this wallet"))
-        self.assertTrue(oled_text.shows(screens[1],
-                                        "until 2026-05-10 06:19 UTC"))
-        self.assertTrue(oled_text.shows(screens[2],
-                                        "Spender may take\n250 USDC"))
+            screens[0], "Allow Uniswap Router 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                        "to spend 250 USDC"))
+        self.assertTrue(oled_text.shows(
+            screens[1], "Token 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"))
+        self.assertTrue(oled_text.shows(
+            screens[2], "Expires 2026-05-10 06:19:06 UTC\nNonce 0"))
         other = copy.deepcopy(exact)
         other["domain"]["verifyingContract"] = (
             "0x1111111111111111111111111111111111111111")
@@ -855,26 +853,30 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                 if oled_text.find_line(layout, 'UNLIMITED ALLOWANCE',
                                        oled_text.TITLE_FONT) is not None]
 
-    def _assert_unlimited_warning(self, ticker, token, deadline):
-        """Every leaf was shown; then the two warning screens, then the sign
-        screen. Screen 1: "Allow <spender> to spend an UNLIMITED amount of
-        <ticker>. It does not expire."; screen 2: ticker, token address,
-        "Signature valid until", deadline, one per line. The device pages a
-        long body by characters, so each drawn line is checked on the warning
-        pages."""
+    def _assert_unlimited_warning(self, doc, ticker, token, deadline):
+        """Check the complete allowance and details, including every address,
+        against the frames captured on the first walk and exact paged text."""
+        final = self._assert_final_sign_screen('Sign allowance')
         warnings = self._warnings()
         self.assertGreaterEqual(len(warnings), 2)
-        final = self._assert_final_sign_screen('Sign Permit')
-        self.assertEqual(warnings[-1], final - 1)
-        pages = [self.frames[i][1] for i in warnings]
-        spender = self.USDC_PERMIT["message"]["spender"]
-        first = oled_text.wrap("Allow %s to spend an UNLIMITED amount of %s. "
-                               "It does not expire." % (spender, ticker))
-        second = oled_text.wrap("%s\n%s\nSignature valid until\n%s" %
-                                (ticker, token, deadline))
-        for line in first[:3] + ["It does not expire."] + second:
-            self.assertTrue(any(oled_text.find_line(page, line) is not None
-                                for page in pages), line)
+        self.assertEqual(warnings, list(range(len(warnings))))
+        self.assertLess(warnings[-1], final - 1)
+        for line in ("Allowance does not expire", "NOT this wallet"):
+            self.assertTrue(any(oled_text.find_line(self.frames[i][1], line)
+                                is not None for i in warnings), line)
+        resp, pages = self._walk_text(doc)
+        self.assertIsInstance(resp, eth.EthereumTypedDataSignature)
+        self.assertEqual([title for title, _ in pages],
+                         ["UNLIMITED allowance", "Allowance details", "Sign Typed Data"])
+        m = doc["message"]
+        exact = ("\n57896044618658097711785492504343953926634992332820282019728792003956564.819968"
+                 if m.get("value") == str(1 << 255) else "")
+        self.assertEqual(pages[0][1],
+                         "Allow %s to spend UNLIMITED%s %s from %s\nNOT this wallet\n%s\n"
+                         "Allowance does not expire" %
+                         (m["spender"], exact, ticker, m.get("owner", m.get("holder")), deadline))
+        self.assertEqual(pages[1][1], "Nonce 0\nToken %s\non Ethereum\nApp calls it %s\n"
+                         "Version %s" % (token, doc["domain"]["name"], doc["domain"]["version"]))
 
     def test_unlimited_permits_are_refused_before_the_amount_screen(self):
         """7.15: EIP-2612 Permit.value at its all-ones maximum is refused
@@ -939,7 +941,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
     def test_canonical_unlimited_permits_sign_after_a_warning(self):
         """D-010 for permits (F-D): a canonical EIP-2612 permit of 2^255 or
         more, or a canonical DAI permit with allowed=true, is signed after
-        two "UNLIMITED allowance" screens naming spender, token and deadline.
+        an "UNLIMITED allowance" review naming spender, token and deadline.
         2^255 - 1 is an exact amount: no warning."""
         self.requires_firmware("7.16.0")
         self.requires_release_capability("erc20-unlimited-permit-review")
@@ -947,27 +949,25 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         for value in ((1 << 256) - 1, 1 << 255):
             doc = copy.deepcopy(self.USDC_PERMIT)
             doc["message"]["value"] = str(value)
-            self._assert_reference_signature(doc, self._walk(doc))
-            self._assert_unlimited_warning("USDC", usdc,
-                                           "2030-01-01 00:00 UTC")
-            # The amount leaf itself was still disclosed.
-            self.assertIsNotNone(self._leaf_index("value"))
+            self._assert_reference_signature(doc, self._walk(doc), "allowance")
+            self._assert_unlimited_warning(doc, "USDC", usdc,
+                                           "Use signature by 2030-01-01 00:00:00 UTC")
 
         exact = copy.deepcopy(self.USDC_PERMIT)
         exact["message"]["value"] = str((1 << 255) - 1)
-        self._assert_reference_signature(exact, self._walk(exact))
+        self._assert_reference_signature(exact, self._walk(exact), "allowance")
         self.assertEqual(self._warnings(), [])
 
         dai = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
         doc = copy.deepcopy(self.DAI_PERMIT)
-        self._assert_reference_signature(doc, self._walk(doc))
-        self._assert_unlimited_warning("DAI", dai, "no deadline")
+        self._assert_reference_signature(doc, self._walk(doc), "allowance")
+        self._assert_unlimited_warning(doc, "DAI", dai, "No signature deadline")
         doc["message"]["expiry"] = "1893456000"
-        self._assert_reference_signature(doc, self._walk(doc))
-        self._assert_unlimited_warning("DAI", dai, "2030-01-01 00:00 UTC")
+        self._assert_reference_signature(doc, self._walk(doc), "allowance")
+        self._assert_unlimited_warning(doc, "DAI", dai, "Use signature by 2030-01-01 00:00:00 UTC")
         # allowed=false revokes: nothing to warn about.
         doc["message"]["allowed"] = False
-        self._assert_reference_signature(doc, self._walk(doc))
+        self._assert_reference_signature(doc, self._walk(doc), "allowance")
         self.assertEqual(self._warnings(), [])
 
     def test_declining_the_unlimited_warning_signs_nothing(self):
@@ -1024,7 +1024,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
             m for m in no_token_dai["types"]["EIP712Domain"]
             if m["name"] != "verifyingContract"]
         del no_token_dai["domain"]["verifyingContract"]
-        transfer = {  # Permit2 SignatureTransfer: not reviewed in words
+        transfer = {  # SignatureTransfer needs the exact Permit2 domain.
             "types": {
                 "EIP712Domain": [
                     {"name": "name", "type": "string"},
@@ -1052,6 +1052,15 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
                 "spender": "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
                 "nonce": "0", "deadline": "1893456000"},
         }
+        # A canonical SignatureTransfer gets a grouped warning, including
+        # the maximum amount. The same request elsewhere needs its raw leaf.
+        transfer["message"]["permitted"]["amount"] = str((1 << 256) - 1)
+        self._assert_reference_signature(transfer, self._walk(transfer),
+                                         "one-time spending")
+        self.assertIsNotNone(oled_text.find_line(
+            self.frames[0][1], 'UNLIMITED APPROVAL', oled_text.TITLE_FONT))
+        transfer["message"]["permitted"]["amount"] = "1000000"
+        transfer["domain"]["verifyingContract"] = "0x" + "aa" * 20
         cases = (
             (no_nonce, ("value",), "value", str((1 << 256) - 1)),
             (no_token, ("value",), "value", str(1 << 255)),

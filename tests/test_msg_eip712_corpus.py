@@ -11,8 +11,8 @@
 #
 # Each document is its own test (test_doc_<id>). Every one must be ACCEPTED: its hashes must equal both the embedded
 # values and this suite's own independent encoder, its signature must
-# recover to the device's address, and the final screen must name the whole
-# primary type. A document with "requires_capability" (the max approvals)
+# recover to the device's address, and the final screen must name the reviewed
+# action or the complete primary type for ordinary review. A document with "requires_capability" (the max approvals)
 # runs only where the firmware reports it; before 7.16 its value screen is
 # titled UNLIMITED APPROVAL and shows "unlimited_screen".
 
@@ -85,14 +85,21 @@ class TestMsgEip712Corpus(common.KeepKeyTest):
         self.assertEqual(
             streaming.recover_signer(resp.signature, digest).hex(),
             address.hex())
-        # The final screen (and its continuation pages) names the whole
-        # primary type, however long.
+        # These exact fixtures have device-defined action names. Other
+        # documents must keep the complete signed primary type.
+        action = {
+            "Permit": "allowance", "PermitBatch": "allowance",
+            "PermitSingle": "allowance",
+            "PermitTransferFrom": "one-time spending",
+            "PermitBatchTransferFrom": "one-time spending",
+            "PermitWitnessTransferFrom": "one-time spending",
+        }.get(doc["primaryType"], doc["primaryType"])
         codes = [code for code, _ in self.frames]
         self.assertEqual(codes.count(types.ButtonRequest_SignTx), 1)
         final = codes.index(types.ButtonRequest_SignTx)
         self.assertIsNotNone(oled_text.find_text(
             [layout for _, layout in self.frames[final:]],
-            'Sign ' + doc['primaryType']))
+            'Sign ' + action))
         warned = [layout for _, layout in self.frames
                   if oled_text.find_line(layout, 'UNLIMITED APPROVAL',
                                          oled_text.TITLE_FONT)

@@ -122,13 +122,13 @@ class TestEthereumApproveNames(common.KeepKeyTest):
         plain_sig, plain = self._approve(UR_APPROVE, save_frames=False)
         sig, screens = self._approve(UR_APPROVE, self.name_record)
         self.assertEqual(sig, plain_sig)  # nothing signed changes
-        # The 7.16 approve screen, whole address on one page, then the name.
+        # The native label and whole address, then the certified record.
         self.assertTrue(shows(
-            plain[0], "Approve withdrawal of up to 25000 USDC by "
-                      "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af?"))
+            plain[0], "Allow Uniswap Router 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                      "to spend 25000 USDC?"))
         self._assert_named_after(screens, plain, 0,
                                  "Spender: Uniswap Universal Router\n" + self.attribution)
-        # One request per record: the next approve is not named.
+        # The next approval shows only the name pinned on the device.
         _, again = self._approve(UR_APPROVE, save_frames=False)
         self.assertEqual(again, plain)
 
@@ -179,8 +179,8 @@ class TestEthereumApproveNames(common.KeepKeyTest):
         # The refused record does not carry over to the next request.
         _, plain = self._approve(UR_APPROVE)
         self.assertTrue(shows(
-            plain[0], "Approve withdrawal of up to 25000 USDC by "
-                      "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af?"))
+            plain[0], "Allow Uniswap Router 0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af "
+                      "to spend 25000 USDC?"))
         self.assertEqual(self._titled(plain, "KEEPKEY CLEARSIGN"), [])
 
 
