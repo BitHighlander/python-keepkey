@@ -140,7 +140,7 @@ class Erc7730Harness(object):
                     eip712_stream.struct_members(doc, response.name)))
             elif isinstance(response, eth.EthereumTypedDataValueRequest):
                 path = list(response.member_path)
-                if path == [1, 0]:
+                if path == [1, 0] and not response.HasField("value_offset"):
                     typed_passes += 1
                 current = copy.deepcopy(doc)
                 if change_pass == typed_passes:

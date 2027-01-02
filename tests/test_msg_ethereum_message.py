@@ -134,10 +134,13 @@ class TestMsgEthereumMessage(common.KeepKeyTest):
         self.requires_fullFeature()
         self.setup_mnemonic_allallall()
         retval, screens = self._sign_recorded(SAFE_TX_HASH)
-        self.assertEqual(len(screens), 1)
-        self.assertIsNotNone(
-            find_line(screens[0], "SIGN BINARY MESSAGE", TITLE_FONT))
-        self.assertTrue(shows(screens[0], "0x" + SAFE_TX_HASH.hex()))
+        self.assertEqual(len(screens), 2)
+        for index, screen in enumerate(screens, 1):
+            self.assertIsNotNone(
+                find_line(screen, "SIGN BINARY MESSAGE %d/2" % index, TITLE_FONT))
+        self.assertTrue(shows(screens[0], "0x" + SAFE_TX_HASH.hex() +
+                              "\nA hash like this can approve a payment"))
+        self.assertTrue(shows(screens[1], "from a Safe."))
         self.assertEqual(retval.address.hex(),
                          '73d0385f4d8e00c5e6504c6030f47bf6212736a8')
         # The same signature 7.16.0 gives: only the screen changed.

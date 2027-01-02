@@ -1322,7 +1322,7 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
         self._assert_signed(entry['doc'], resp)
         self.assertEqual(
             [(title, body) for title, body in screens if 'UNLIMITED' in body],
-            [('Action 1 of 2', 'approve\nUNLIMITED approval\nAllow '
+            [('Action 1 of 2', 'Approve\nUNLIMITED approval\nAllow '
               '0xC92E8bdf79f0507f65a392b0ab4667716BFE0110 to spend '
               "ALL the Safe's WETH\n"
               '115792089237316195423570985008687907853269984665640564039457.'
