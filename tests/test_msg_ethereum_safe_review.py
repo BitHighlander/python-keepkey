@@ -438,11 +438,32 @@ class TestSafeReview(SafeHarness, common.KeepKeyTest):
                 self._identity()
                 self._review(document(data, INNER), 16, "Through " + INNER, PERSON, "1.5 USDC", "9 Wei")
 
+    def test_new_zodiac_module(self):
+        factory = "0x000000000000aDdB49795b0f9bA5BC298cDda236"
+        setup = call("setUp(bytes)", 32, 96, SAFE, SAFE, SAFE)
+        data = call("deployModule(address,bytes,uint256)", OTHER, 96, 77) + tail(setup)
+        self.assertEqual(len(data), 324)
+        pages = self._review(document(data, factory), 12, "Create a module (not enabled yet)",
+                             "Template " + OTHER, "Owner " + SAFE, "Acts for " + SAFE,
+                             "Factory " + factory, "0x" + word(77).hex())
+        self.assertNotIn("Calls through", str(pages))
+        other = call("setUp(bytes)", 32, 96, SAFE, SAFE, PERSON)
+        self._review(document(data[:132] + tail(other)[32:], factory), 12,
+                     "Calls through " + PERSON)
+        for i in (4, 36, 68 + 32, 132, 136, 168, 200, 232, 264, 323):
+            with self.subTest(changed=i):
+                bad = data[:i] + bytes([data[i] ^ 1]) + data[i + 1:]
+                self._unknown(document(bad, factory), bad, factory)
+        for bad, to in ((data, OTHER), (data + bytes(32), factory), (data[:-1], factory)):
+            self._unknown(document(bad, to), bad, to)
+        self._unknown(document(data, factory, operation=1), data, factory)
+
     def _unknown(self, doc, data, target, actor=SAFE, budget=13):
         pages = self._review(doc, budget, "KeepKey cannot read this action. It can take the Safe's funds.", target, _keccak(data).hex(),
                              "0x" + data[:4].hex(), "%d bytes" % len(data), actor)
         action = next(i for i, (t, _) in enumerate(pages) if t.startswith("Action "))
-        self.assertIn("Through " + actor, pages[action][1])
+        # The first screen already names the Safe this request is for.
+        (self.assertNotIn if actor == SAFE else self.assertIn)("Through " + actor, pages[action][1])
         self.assertIn("0x" + _keccak(data).hex(), pages[action + 1][1])
         return pages
 
@@ -659,7 +680,7 @@ class TestSafeExecution(SafeHarness, common.KeepKeyTest):
                 self._exec_intro(chain=8453)
                 self.assertIn("23 Wei", pages[0][1])
                 self.assertIn("Safe pays a refund", pages[1][1])
-                for text in ("1.5 USDC", "Through " + SAFE, PERSON, "17 Wei"):
+                for text in ("1.5 USDC", PERSON, "17 Wei"):
                     self.assertIn(text, pages[2][1])
                 self.assertEqual(pages[3][1], label)
                 self.assertNotIn("Keccak", str(pages))
@@ -683,7 +704,7 @@ class TestSafeExecution(SafeHarness, common.KeepKeyTest):
                     if has_role:
                         self.assertIn("0x" + word(17).hex(), pages[0][1])
                         self.assertIn("Revert on failure yes", pages[0][1])
-                    for text in ("Through " + INNER, "81 Wei", OTHER):
+                    for text in ("81 Wei", OTHER):
                         self.assertIn(text, pages[1][1])
 
     def test_single_pass_long_exec(self):
@@ -692,27 +713,26 @@ class TestSafeExecution(SafeHarness, common.KeepKeyTest):
         for first, step in ((1024, None), (7, 71), (132, 1024)):
             with self.subTest(first=first):
                 pages = self._transaction(data, first=first, chunk_size=step)
-                self._titles("Safe execution", "Action 1", "Safe call", "Action 2", "Action 3",
+                self._titles("Safe execution", "Action 1", "Action 2", "Action 3",
                              "Exec signatures", "Exec signatures", "Transaction")
                 self._exec_intro()
                 self.assertIn("13 Wei", pages[1][1])
-                self.assertIn(INNER, pages[2][1])
-                self.assertIn("17 Wei", pages[3][1])
-                self.assertIn("Through " + INNER, pages[4][1])
-                self.assertIn(PERSON, pages[4][1])
-                self.assertEqual(pages[6][1], "Signatures attached: 2")
+                self.assertIn("17 Wei", pages[2][1])
+                self.assertIn("Through " + INNER, pages[3][1])
+                self.assertIn(PERSON, pages[3][1])
+                self.assertEqual(pages[5][1], "Signatures attached: 2")
 
     def test_bad_final_signature_extent_or_padding(self):
         valid = long_exec()
         for data in (valid[:-1] + b"\x01", valid + bytes(32), valid[:-33]):
             with self.subTest(size=len(data)):
                 pages = self._transaction(data)
-                self.assertEqual([t for t, _ in pages[:6]], [
-                    "Safe execution", "Action 1", "Safe call", "Action 2",
+                self.assertEqual([t for t, _ in pages[:5]], [
+                    "Safe execution", "Action 1", "Action 2",
                     "Action 3", "Exec signatures"])
                 if len(data) == len(valid):
-                    self.assertEqual(pages[6], ("Exec signatures", "Signatures attached: 2"))
-                self.assertEqual(len(pages), 10 + int(len(data) == len(valid)))
+                    self.assertEqual(pages[5], ("Exec signatures", "Signatures attached: 2"))
+                self.assertEqual(len(pages), 9 + int(len(data) == len(valid)))
                 self.assertEqual([t for t, _ in pages[-4:]],
                                  ["Malformed request", "Unknown action", "Data hash", "Transaction"])
                 self.assertEqual(pages[-4][1], "This request is not well formed. Treat it as unknown.")
@@ -1075,6 +1095,6 @@ class TestSafeRoles(SafeHarness, common.KeepKeyTest):
         raw = execute(INNER, scope(nodes), signatures=bytes(65))
         pages = self._transaction(raw, first=4, chunk_size=137)
         self._titles("Safe execution", "Action 1", "Exec signatures", "Transaction")
-        for part in ("22 conditions", "Through " + SAFE, INNER, FN_HEX, ROLE_HEX):
+        for part in ("22 conditions", INNER, FN_HEX, ROLE_HEX):
             self.assertIn(part, pages[1][1])
         self.assertNotIn("not shown", pages[1][1])
