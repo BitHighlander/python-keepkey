@@ -1318,12 +1318,16 @@ class TestMsgEip712Streaming(common.KeepKeyTest):
             entry = next(e for e in json.load(f)
                          if e['id'] == 'safe-SafeTx-multisend-approve-unlimited')
         resp, screens = self._walk_text(entry['doc'], max_steps=2000,
-                                        capture='UNLIMITED approval')
+                                        capture='Action 1 of 2')
         self._assert_signed(entry['doc'], resp)
         self.assertEqual(
-            [body for title, body in screens if title == 'UNLIMITED approval'],
-            ['Allow 0xC92E8bdf79f0507f65a392b0ab4667716BFE0110 to spend '
-             'ALL WETH'])
+            [(title, body) for title, body in screens if 'UNLIMITED' in body],
+            [('Action 1 of 2', 'approve\nUNLIMITED approval\nAllow '
+              '0xC92E8bdf79f0507f65a392b0ab4667716BFE0110 to spend '
+              "ALL the Safe's WETH\n"
+              '115792089237316195423570985008687907853269984665640564039457.'
+              '584007913129639935 WETH\nToken '
+              '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2')])
 
 if __name__ == '__main__':
     unittest.main()
