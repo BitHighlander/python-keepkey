@@ -126,6 +126,13 @@ class TestMsgEthereumMessage(common.KeepKeyTest):
                 n=tools.parse_path("m/44'/60'/0'/0/0"), message=message)
         return retval, recorder.screens
 
+    def _assert_asks_from_account_0(self, screen):
+        # The last page asks, and names the account and its whole address.
+        self.assertIsNotNone(find_line(screen, "SIGN MESSAGE FROM", TITLE_FONT))
+        self.assertTrue(shows(
+            screen, "Ethereum Account #0\n"
+            "0x73d0385F4d8E00C5e6504C6030F47BF6212736A8"))
+
     def test_ethereum_sign_safe_tx_hash_shows_hex(self):
         # 7.16 drew these bytes C-escaped ("\\xA1]g\\x0D..."), which an owner
         # cannot compare with the hash Safe{Wallet} prints. 7.17 shows bytes
@@ -135,12 +142,10 @@ class TestMsgEthereumMessage(common.KeepKeyTest):
         self.setup_mnemonic_allallall()
         retval, screens = self._sign_recorded(SAFE_TX_HASH)
         self.assertEqual(len(screens), 2)
-        for index, screen in enumerate(screens, 1):
-            self.assertIsNotNone(
-                find_line(screen, "SIGN BINARY MESSAGE %d/2" % index, TITLE_FONT))
+        self.assertIsNotNone(find_line(screens[0], "SIGN BINARY MESSAGE", TITLE_FONT))
         self.assertTrue(shows(screens[0], "0x" + SAFE_TX_HASH.hex() +
-                              "\nA hash like this can approve a payment"))
-        self.assertTrue(shows(screens[1], "from a Safe."))
+                              "\nIt can approve a payment from a Safe."))
+        self._assert_asks_from_account_0(screens[1])
         self.assertEqual(retval.address.hex(),
                          '73d0385f4d8e00c5e6504c6030f47bf6212736a8')
         # The same signature 7.16.0 gives: only the screen changed.
@@ -156,12 +161,29 @@ class TestMsgEthereumMessage(common.KeepKeyTest):
         _, screens = self._sign_recorded(b"0x" + SAFE_TX_HASH.hex().encode())
         # Text that reads like the hash keeps the text title, so the two
         # requests never draw the same screen.
-        self.assertEqual(len(screens), 1)
+        self.assertEqual(len(screens), 2)
         self.assertIsNotNone(
             find_line(screens[0], "SIGN ETHEREUM MESSAGE", TITLE_FONT))
         self.assertIsNone(
             find_line(screens[0], "SIGN BINARY MESSAGE", TITLE_FONT))
         self.assertTrue(shows(screens[0], "0x" + SAFE_TX_HASH.hex()))
+        self._assert_asks_from_account_0(screens[1])
+
+    def test_ethereum_sign_text_reads_like_text(self):
+        # Spaces and line breaks are drawn as such, and a page ends with a
+        # paragraph, a line or a word. Forty blank lines hide nothing.
+        self.requires_firmware("7.17.0")
+        self.requires_fullFeature()
+        self.setup_mnemonic_allallall()
+        _, screens = self._sign_recorded(
+            b"Log in to example.com" + b"\n" * 41 + b"and pay 5 ETH\n\n"
+            b"URI: https://example.com\nChain ID: 1\nNonce: 42")
+        self.assertEqual(len(screens), 3)
+        self.assertTrue(
+            shows(screens[0], "Log in to example.com\n\nand pay 5 ETH"))
+        self.assertTrue(shows(
+            screens[1], "URI: https://example.com\nChain ID: 1\nNonce: 42"))
+        self._assert_asks_from_account_0(screens[2])
 
 if __name__ == "__main__":
     unittest.main()

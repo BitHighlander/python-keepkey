@@ -646,11 +646,12 @@ class TestSafeMessage(SafeHarness, common.KeepKeyTest):
             self.assertEqual(r.signature, self._signature(digest))
             self.assertEqual(r.address, word(SIGNER)[12:])
             text = data.startswith(b"X")
-            pages = self._titles("Sign Ethereum Message" if text else "Sign Binary Message")
+            pages = self._titles("Sign Ethereum Message" if text else "Sign Binary Message",
+                                 "Sign Message From")
             expected = data.decode() if text else "0x" + data.hex()
             if len(data) == 32 and not text:
-                expected += "\nA hash like this can approve a payment from a Safe."
-            self.assertEqual(pages[0][1], expected)
+                expected += "\nIt can approve a payment from a Safe."
+            self.assertEqual(pages[0][1].rstrip("\n"), expected)
 
 
 
