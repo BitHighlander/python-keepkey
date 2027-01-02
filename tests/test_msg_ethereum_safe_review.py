@@ -311,8 +311,8 @@ class TestSafeReview(SafeHarness, common.KeepKeyTest):
     def test_wording_and_reason_for_opaque_actions(self):
         for name, label in (("setGuard", "guard"), ("setModuleGuard", "module guard"),
                             ("setFallbackHandler", "fallback handler")):
-            self._review(document(call(name + "(address)", ZERO), INNER), 10,
-                         "Remove " + label, INNER)
+            self._review(document(call(name + "(address)", ZERO), SAFE), 10,
+                         "Remove " + label, SAFE)
             self._titles("Safe transaction", "Action 1 of 1", "Sign Typed Data")
         self._review(document(call("approve(address,uint256)", PERSON, 77), OTHER), 10,
                      "Approve", "amount or NFT ID", "77 base units", "unknown token", OTHER)
@@ -400,9 +400,20 @@ class TestSafeReview(SafeHarness, common.KeepKeyTest):
                 ("setFallbackHandler(address)", (PERSON,), ("Set fallback handler", PERSON)),
                 ("approveHash(bytes32)", (MAX,), ("Approve hash", "0x" + "ff" * 32))):
             with self.subTest(method=fn):
-                pages = self._review(document(call(fn, *args), INNER), 12, *words)
+                pages = self._review(document(call(fn, *args), SAFE), 12, *words)
                 self.assertEqual(len(pages), 3)
-                self.assertIn(INNER, pages[1][1])
+                self.assertTrue(pages[1][1].endswith("\nSafe " + SAFE))
+                # Zodiac modules have these three too, and any Safe can take
+                # a hash. To another address the rest is some unknown call.
+                elsewhere = {"enableModule": "Contract ", "disableModule": "Contract ",
+                             "setGuard": "Contract ", "approveHash": "Safe "}.get(fn.split("(")[0])
+                if elsewhere:
+                    pages = self._review(document(call(fn, *args), INNER), 12, *words)
+                    self.assertEqual(len(pages), 3)
+                    self.assertTrue(pages[1][1].endswith("\n" + elsewhere + INNER))
+                else:
+                    pages = self._unknown(document(call(fn, *args), INNER), call(fn, *args), INNER)
+                    self.assertNotIn(words[0], str(pages))
 
     def test_multisend_and_call_only(self):
         data = batch((0, USDC, 0, TRANSFER), (0, OTHER, 123, b""),

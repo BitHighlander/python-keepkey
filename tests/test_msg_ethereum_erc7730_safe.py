@@ -606,7 +606,7 @@ class TestMsgEthereumErc7730SafeExecBatch(Erc7730Harness, common.KeepKeyTest):
         # A user-loaded signer may annotate the call, but cannot remove
         # the raw review, even with the canonical vault layout.
         pages = self._first_pages()
-        self.assertIn(("Unverified data", "Unknown vault, asset not identified."), pages)
+        self.assertIn(("Unverified data", "Unknown contract. Its behavior is NOT verified."), pages)
         self.assertEqual(pages[-1], ("Ethereum Data Hash",
                                      keccak256(program[38:42] + arguments).hex().upper()))
 

@@ -261,9 +261,9 @@ class TestMsgEthereumErc7730TypedIteration(Erc7730Harness,
         fields = self._fields()
         offer = [("Signer field 1 of 1", body) for body in (
             NFT_TYPE, "Token ID:\n5318",
-            "Amount:\n1\nunknown token\n"
+            "Amount:\n1 base units\nunknown token\n"
             "0x387C41B0B2F1128dE44dB1Bcf8baad085f26392C",
-            "End amount:\n1\nunknown token\n"
+            "End amount:\n1 base units\nunknown token\n"
             "0x387C41B0B2F1128dE44dB1Bcf8baad085f26392C")]
         paid = ([("Signer field 1 of 2", body) for body in _eth_screens(
             "0.5534078319 ETH", SELLER)] +

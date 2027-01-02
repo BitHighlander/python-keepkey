@@ -334,7 +334,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         # The transaction goes to ADDRESS and a host might call it USDC; the
         # calldata names another token, which the firmware table does not know.
         self.assertEqual(self._token_screen(OTHER_ADDRESS, 42), [
-            "Amount:\n42\nunknown token\n0x" + OTHER_ADDRESS.hex()])
+            "Amount:\n42 base units\nunknown token\n0x" + OTHER_ADDRESS.hex()])
 
     def test_signer_label_cannot_name_an_unknown_token(self):
         signature = "send(uint256 amount)"
@@ -345,7 +345,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                 "params": {"token": "0x" + OTHER_ADDRESS.hex()}}]}}}}
         self.assertEqual(
             self._field_screens(descriptor, signature, self._word(42)),
-            ["USDC amount:\n42\nunknown token\n0x" + OTHER_ADDRESS.hex()])
+            ["USDC amount:\n42 base units\nunknown token\n0x" + OTHER_ADDRESS.hex()])
 
     def test_threshold_message_is_shown_beside_the_exact_amount(self):
         params = {"threshold": 1000000, "message": "Large amount"}
@@ -359,7 +359,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         # An address outside the alias set is not the native asset.
         self.assertEqual(
             self._token_screen(OTHER_ADDRESS, 1500000000000000000, params),
-            ["Amount:\n1500000000000000000\nunknown token\n0x" +
+            ["Amount:\n1500000000000000000 base units\nunknown token\n0x" +
              OTHER_ADDRESS.hex()])
         self.assertEqual(
             self._token_screen(self.NATIVE, 1500000000000000000, params),
@@ -376,7 +376,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
                          ["Amount:\n10 ETH"])
         # Not aliased, the zero address is still an unknown token.
         self.assertEqual(self._token_screen(zero, 42), [
-            "Amount:\n42\nunknown token\n0x" + zero.hex()])
+            "Amount:\n42 base units\nunknown token\n0x" + zero.hex()])
 
     def test_address_name_marks_only_the_signing_account(self):
         signer = self.client.ethereum_get_address(PATH)
@@ -2337,8 +2337,8 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
         from keepkeylib.signed_metadata import keccak256
         target = bytes.fromhex("B3ddeC0cCC5C3ba733FCdf5a15f98c95Ec5a5FdB")
         self.assertEqual(self.ROUTER02_MULTICALL_ARGS.count(target), 1)
-        for method, marker in (("execTransactionFromModule", "(this Safe)"),
-                               ("executeNextTx", "NOT this wallet")):
+        # Delay and Roles modules have both calls, so neither names a Safe.
+        for method in ("execTransactionFromModule", "executeNextTx"):
             outer = self._program(
                 method + "(address to,uint256 value,bytes data,uint8 operation)",
                 "Execute", [{"path": "data", "label": "Call", "format": "calldata",
@@ -2352,7 +2352,7 @@ class TestMsgEthereumErc7730Runtime(Erc7730Harness, common.KeepKeyTest):
             self.assertEqual((result.signature_r, result.signature_s),
                              (baseline.signature_r, baseline.signature_s))
             self.assertEqual(self.depths, [1, 2, 2])
-            self.assertIn(("Inner field", "Recipient:\n0x" + ADDRESS.hex() + "\n" + marker),
+            self.assertIn(("Inner field", "Recipient:\n0x" + ADDRESS.hex() + "\nNOT this wallet"),
                           self._shown())
 
     def test_717_calls_nest_two_levels_and_no_deeper(self):

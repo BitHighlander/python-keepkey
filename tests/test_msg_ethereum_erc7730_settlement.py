@@ -425,7 +425,7 @@ def _expected(doc):
         receive = _native(amount, chain)
     else:
         warnings.append(UNKNOWN)
-        receive = "%d\nunknown token\n%s" % (amount, mine[0]["token"])
+        receive = "%d base units\nunknown token\n%s" % (amount, mine[0]["token"])
     return _screen(warnings, _given(doc), receive)
 
 
@@ -560,7 +560,7 @@ class TestMsgEthereumErc7730Settlement(Erc7730Harness, common.KeepKeyTest):
             MAINNET[0], (1, WORTHLESS, "1000000000000000000000", SIGNER),
             (0, ZERO, "5589978100000000", OPENSEA_FEE))),
             [_screen([UNKNOWN], GIVEN,
-                     "1000000000000000000000\nunknown token\n" + WORTHLESS)])
+                     "1000000000000000000000 base units\nunknown token\n" + WORTHLESS)])
 
     def test_a_dead_table_token_shows_what_is_given(self):
         # Review r1: a coin the table lists that nobody values (Dentacoin,
@@ -781,10 +781,10 @@ class TestMsgEthereumErc7730Settlement(Erc7730Harness, common.KeepKeyTest):
             (1, NFT, "0", "1234"))
         pages = self._sign(doc, seaport_descriptor())
         self.assertEqual(self._amounts(pages)[:2], [
-            "Give amount:\n1234\nunknown token\n" + NFT,
-            "Give end amount:\n1234\nunknown token\n" + NFT])
+            "Give amount:\n1234 base units\nunknown token\n" + NFT,
+            "Give end amount:\n1234 base units\nunknown token\n" + NFT])
         self.assertEqual(self._settlement_of(pages), [_screen(
-            [GIVES_UNKNOWN], "1234\nunknown token\n" + NFT, "0.001 ETH")])
+            [GIVES_UNKNOWN], "1234 base units\nunknown token\n" + NFT, "0.001 ETH")])
         # Control: the same order giving WETH, a token the table lists. It
         # nets against the ETH paid back.
         doc = self._with_offer(doc, (1, WETH, "0", "1234"))
@@ -820,8 +820,8 @@ class TestMsgEthereumErc7730Settlement(Erc7730Harness, common.KeepKeyTest):
             "Give amount:\nNFT ID 64\n" + nft,
             "Give end amount:\nNFT ID 64\n" + nft])
         self.assertEqual([b[1] for _, b in changed], [
-            "Give amount:\n1\nunknown token\n" + nft,
-            "Give end amount:\n1\nunknown token\n" + nft])
+            "Give amount:\n1 base units\nunknown token\n" + nft,
+            "Give end amount:\n1 base units\nunknown token\n" + nft])
 
     def test_a_listing_paid_in_weth_shows_both_sides(self):
         self.assertEqual(self._settlement(_paid(

@@ -657,7 +657,10 @@ class TestEveryday(SafeHarness, common.KeepKeyTest):
             for first in (4, 7, 195, 1024):
                 with self.subTest(first=first, n=len(pairs), size=size):
                     p = self._transaction(data, to=OTHER, first=first)
-                    self.assertEqual([t for t, _ in p], ["Send tokens", "Transaction"])
+                    # The length alone would not tell two requests apart.
+                    self.assertEqual(p[1:-1], [("Data hash", "Keccak256\n0x" + streaming._keccak(data).hex())]
+                                     if size else [])
+                    self.assertEqual((p[0][0], p[-1][0]), ("Send tokens", "Transaction"))
                     self.assertEqual(p[0][1], self.collectibles_text(pairs, size))
                     self.assertLessEqual(len(self.screens), 13)
         self.cancel_call(data, to=OTHER, first=7)
@@ -815,6 +818,10 @@ class TestEveryday(SafeHarness, common.KeepKeyTest):
             self.assertEqual(self._signed(doc, 10)[1:-1], [("Action 1 of 1", body)])
             if who == OTHER:
                 self.cancel_each(doc)
+            # Only a Safe can set its own verifier.
+            p = self._signed(document(data, OTHER, 1), 12)
+            self.assertNotIn("verifier", str(p).lower())
+            self.assertEqual(p[-2], ("Data hash", "Keccak256\n0x" + streaming._keccak(data).hex()))
         for bad in (data[:-1], data + word(0), data[:36] + b"\x01" + data[37:]):
             p = self._signed(document(bad, SAFE, 1), 12)
             self.assertNotIn("verifier", str(p).lower())
@@ -834,7 +841,7 @@ class TestEveryday(SafeHarness, common.KeepKeyTest):
             data = call(fn + "(uint256,address" + (",address)" if from_owner else ")"), *args)
             text = (f"{verb} {MAX} base units of {unit}\nTo {PERSON}"
                     + (f"\nOwner {SIGNER}" if from_owner else "")
-                    + f"\nVault {OTHER}\nUnknown vault, asset not identified.")
+                    + f"\nContract {OTHER}\nUnknown asset.\nUnknown contract. Its behavior is NOT verified.")
             for first in (4, 7, 1024):
                 p = self._transaction(data, to=OTHER, first=first)
                 self.assertEqual(p[:-1], [("Vault", text)])
@@ -887,7 +894,7 @@ class TestEveryday(SafeHarness, common.KeepKeyTest):
             self.assertIsInstance(p, list, p)
             expected = [
                 ("Runtime signer", "Coverage TEST ONLY (563A4F5C72088929)"),
-                ("Unverified data", "Unknown vault, asset not identified."),
+                ("Unverified data", "Unknown contract. Its behavior is NOT verified."),
                 ("Contract action", verb),
                 ("Signer field", f"{unit.title()}:\n5"),
                 ("Signer field", f"Receiver:\n{PERSON}"),
@@ -930,7 +937,8 @@ class TestEveryday(SafeHarness, common.KeepKeyTest):
             data = call(signature, USDC, 0, 192 if role else 128, 0,
                         *((1, 0) if role else ())) + tail(pay(INNER))
             p = self._transaction(data, to=INNER, first=7)
-            self.assertEqual("(this Safe)" in p[1][1], method == "execTransactionFromModule")
+            # A Delay or Roles module has these calls too. It is not a Safe.
+            self.assertNotIn("(this Safe)", str(p))
 
     @staticmethod
     def operation(data, init=b"", sponsor=b""):
